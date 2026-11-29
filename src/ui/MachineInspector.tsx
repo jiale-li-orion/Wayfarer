@@ -168,7 +168,7 @@ export function MachineInspector({
 }) {
   const endpoint = machine.endpoint;
   const [tab, setTab] = useState(
-    pick.kind === "gpu" ? "gpus" : pick.kind === "disk" ? "io" : "processes",
+    pick.kind === "budget" ? "summary" : pick.kind === "gpu" ? "gpus" : pick.kind === "disk" ? "io" : "processes",
   );
   const [selected, setSelected] = useState<any>(
     pick.kind === "gpu" ? { kind: "gpu", id: pick.id } : undefined,
@@ -242,7 +242,7 @@ export function MachineInspector({
   return (
     <div className="machine-inspector">
       {machine.kind === "wsl" && data?.wslBudget && (
-        <details>
+        <details open={tab === "summary" || undefined}>
           <summary>Windows 预算与 WSL 实测</summary>
           <dl>
             {[
@@ -342,6 +342,7 @@ export function MachineInspector({
       {!selected && (
         <nav className="resource-tabs" aria-label="资源类别">
           {[
+            ...(machine.kind === "wsl" ? [["summary", "预算"]] : []),
             ["processes", "进程"],
             ["gpus", "GPU"],
             ["io", "磁盘 / 网络"],

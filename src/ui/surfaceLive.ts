@@ -58,6 +58,15 @@ export class SurfaceLive {
   private entries = new Map<string, Machine | Run>();
   private listeners = new Map<string, Set<() => void>>();
   private signature = "";
+  private current: Topology = { machines: [], runs: [] };
+  sample(metric: MachineMetric): Topology | undefined {
+    const previous = this.current;
+    const machine = previous.machines.find(m => m.endpoint === metric.endpoint);
+    if (!machine) return;
+    const snapshot = { ...previous, machines: previous.machines.map(m =>
+      m === machine ? { ...m, ...metric, name: m.name } : m) };
+    if (this.update(snapshot)) return snapshot;
+  }
   get = (key: string) => this.entries.get(key);
   subscribe = (key: string, fn: () => void) => {
     const list = this.listeners.get(key) ?? new Set();
@@ -69,6 +78,7 @@ export class SurfaceLive {
     };
   };
   update(snapshot: Topology) {
+    this.current = snapshot;
     const next = new Map<string, Machine | Run>();
     snapshot.machines.forEach((m) => next.set("machine:" + m.endpoint, m));
     snapshot.runs.forEach((r) => next.set("run:" + r.runId, r));

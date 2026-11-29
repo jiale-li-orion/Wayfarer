@@ -430,6 +430,7 @@ if WIN:
                                 id="luid_0x%08X_0x%08X"
                                 % (d.luid.high & 0xFFFFFFFF, d.luid.low),
                                 name=d.name,
+                                adapterIndex=index,
                                 vendor=d.vendor,
                                 memoryTotal=d.dedicated,
                                 sharedMemoryTotal=d.shared,
@@ -883,6 +884,7 @@ def gpu_query(apps=False):
                 out.append(g)
             luid = adapter["id"].lower()
             g["adapterId"] = adapter["id"]
+            g["adapterIndex"] = adapter["adapterIndex"]
             engines = {}
             for name, value in values.get(paths[0], {}).items():
                 if luid not in name.lower():

@@ -276,6 +276,14 @@ export async function activate(context: vscode.ExtensionContext) {
       '"></script></body></html>';
     const ownedPanel = panel;
     let jobsSubscribed = false;
+    const samples = new Map<string, any>();
+    const pendingSamples = new Set<string>();
+    let visibleEndpoints = new Set<string>();
+    const releaseSamples = () => {
+      visibleEndpoints.clear();
+      samples.clear();
+      core.monitor.retainComparison("directory-surface", []);
+    };
     const send = (event: any) => {
       if (panel?.visible && (event.type !== "job" || jobsSubscribed))
         void webview.postMessage(event);
@@ -309,13 +317,20 @@ export async function activate(context: vscode.ExtensionContext) {
             const ids = machines.map((machine) => machine.endpoint);
             core.monitor.retainComparison("directory-surface", ids);
             const group = catalog.groups.find((g) => g.id === catalog.selected);
-            const samples: any[] = [];
-            for (let i = 0; i < ids.length && panel?.visible; i += 8) {
-              const page = await core.dispatch("systemResources", {
-                endpoints: ids.slice(i, i + 8),
-                trends: false,
-              });
-              samples.push(...page.machines);
+            visibleEndpoints = new Set(ids);
+            for (const id of samples.keys()) if (!visibleEndpoints.has(id)) samples.delete(id);
+            for (const endpoint of ids) {
+              if (pendingSamples.has(endpoint)) continue;
+              pendingSamples.add(endpoint);
+              void core.dispatch("systemResources", { endpoints: [endpoint], trends: false })
+                .then(page => {
+                  if (panel !== ownedPanel || !ownedPanel.visible || !visibleEndpoints.has(endpoint)) return;
+                  const sample = page.machines[0];
+                  samples.set(endpoint, sample);
+                  send({ type: "surfaceMachine", sample });
+                })
+                .catch(error => core.profile.record("surface.sample", { endpoint, error: String(error) }))
+                .finally(() => pendingSamples.delete(endpoint));
             }
             if (panel !== ownedPanel || !ownedPanel.visible) {
               result = null;
@@ -330,7 +345,7 @@ export async function activate(context: vscode.ExtensionContext) {
               machines: machines.map((machine) => ({
                 gpus: [],
                 volumes: [],
-                ...samples.find((s) => s.endpoint === machine.endpoint),
+                ...samples.get(machine.endpoint),
                 id: machine.id,
                 endpoint: machine.endpoint,
                 name: machine.name,
@@ -457,15 +472,15 @@ export async function activate(context: vscode.ExtensionContext) {
           false,
         );
       if (!e.webviewPanel.visible) {
-        core.monitor.retainComparison("directory-surface", []);
+        releaseSamples();
         void core.projectRuns.release();
         jobsSubscribed = false;
         ready = false;
       }
     });
     panel.onDidDispose(() => {
-      core.monitor.retainComparison("directory-surface", []);
-        void core.projectRuns.release();
+      releaseSamples();
+      void core.projectRuns.release();
       core.off("event", send);
       panel = undefined;
       void vscode.commands.executeCommand(
@@ -816,7 +831,7 @@ export async function activate(context: vscode.ExtensionContext) {
   register("workspaceMap.bindWindow", async () => {
     const current = bridge.stats();
     const configured = await codexBinding(true).catch(() => ({
-      mapId: undefined,
+      mapId: undefined, state: "unavailable",
     }));
     const choice = await vscode.window.showQuickPick(
       [
@@ -831,7 +846,7 @@ export async function activate(context: vscode.ExtensionContext) {
           "窗口 " +
           current.mapId.slice(0, 8) +
           " · Codex " +
-          (configured.mapId?.slice(0, 8) ?? "状态待查"),
+          (configured.state === "project" ? "按项目匹配" : configured.mapId?.slice(0, 8) ?? "状态待查"),
         placeHolder: current.clients
           ? `${current.clients} 个 Agent 已连接`
           : "等待 Agent 连接",

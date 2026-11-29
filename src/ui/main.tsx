@@ -596,6 +596,11 @@ function App() {
   }, [flow]);
   useEffect(() => {
     const listen = (m: any) => {
+      if (m.type === "surfaceMachine" && !document.hidden) {
+        const next = live.sample(m.sample);
+        if (next) setTopology(next);
+        return;
+      }
       if (m.type === "uiAction") {
         if (m.action === "machines") {
           if (viewRef.current.root) navigate();

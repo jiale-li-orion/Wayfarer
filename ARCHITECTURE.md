@@ -9,7 +9,7 @@ flowchart LR
  WORKER -->|坐标| UI
  EDITOR["VS Code FileSystemProvider"] --> CORE
  CLIENT["Codex / dsh / MCP"] --> PROXY["Python stdio MCP"]
- PROXY -->|绑定窗口 / 用户私有 socket| RELAY["IPC relay"]
+ PROXY -->|端点 + 最长工作区根匹配或显式绑定 / 用户私有 socket| RELAY["IPC relay"]
  RELAY --> CORE
  CORE --> DIR["目录缓存 / 分页 / 监听"]
  CORE --> JOB["Jobs · 路径互斥 / 调度"]
