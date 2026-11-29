@@ -1573,6 +1573,12 @@
     }
   },
   {
+    "name":"map_inferenceServices",
+    "description":"List registered inference services across maps. Supply id to resolve its latest profile and baselines for map_runProfile.",
+    "inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false},
+    "annotations":{"readOnlyHint":true,"destructiveHint":false}
+  },
+  {
     "name": "map_runProfile",
     "description": "Read a v1 run or its inference request page (view=requests). Response next is the next offset. Omit ref to list reports.",
     "inputSchema": {

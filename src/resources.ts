@@ -10,6 +10,9 @@ type ResourceOpen = {
   view?: "machine" | "comparison" | "runs" | "job" | "model" | "workloads";
   jobId?: string;
   runId?: string;
+  title?:string;
+  profiles?:{ref:Ref;label:string;project:string;runId:string}[];
+  machine?:{endpoint:string;name:string;kind:string;gpus:never[];volumes:never[]};
   ref?: Ref;
 };
 
@@ -224,7 +227,9 @@ export function createResourceView(
   }
   const open = (request?: ResourceOpen) => {
     selection = request?.view ? request : { view: "machine" };
+    const title=selection.machine?.name ?? selection.title ?? "运行详情";
     if (panel) {
+      panel.title=title;
       panel.reveal();
       if (ready && selection) {
         void panel.webview.postMessage({ type: "open", request: selection });
@@ -234,7 +239,7 @@ export function createResourceView(
     }
     panel = vscode.window.createWebviewPanel(
       "workspaceMap.resources",
-      "运行详情",
+      title,
       vscode.ViewColumn.Active,
       {
         enableScripts: true,

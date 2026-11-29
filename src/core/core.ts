@@ -36,6 +36,7 @@ export class Core extends EventEmitter {
   agentStats?: () => any;
   workspaceUiStats?: () => any;
   environmentUiStats?: () => any;
+  inferenceServices?: import('./inferenceServices').InferenceServices;
   workspaceStore?: import("./workspaces").WorkspaceStore;
   readonly endpoints: Endpoints;
   readonly directories: Directories;
@@ -536,6 +537,8 @@ export class Core extends EventEmitter {
           this.endpoints,
           a.ref ? a : { ...this.view.modelSelection, ...a },
         );
+      case "inferenceServices":
+        return a.id ? this.inferenceServices?.resolve(a.id) : (await this.inferenceServices?.list() ?? []);
       case "runProfile": {
         if (a.ref) return this.runProfiles.read(a);
         await this.projectRuns.refresh(this.inspector.projects());

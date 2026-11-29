@@ -6,4 +6,6 @@
 
 `map_runProfile({ref})` 返回概要。用 `map_runProfile({ref,view:"requests",offset:0,limit:100})` 获取请求；后续调用使用 next。客户端请求的 queueMs 是父片段排队耗时，offsetMs 相对该请求生产者启动。槽位来源、请求起止和采样时钟由生产端标注。各节点的墙钟时间和并行请求累计时间分别呈现。
 
+侧边栏读取 UI 宿主 globalStorage 的 inference-services.json。每条登记包含 id、name、root（端点与绝对路径），以及可选的 baselines（label 与 ref）。生产者完成后原子更新 root/latest.json 的 runId，运行概要位于 root/runs/<runId>/profile.json。map_inferenceServices 省略 id 返回服务目录，指定 id 返回可直接交给 map_runProfile 的引用。
+
 Agent 通过现有项目登记与离线索引发现记录。运行报告页按需读取选中的请求分页。
