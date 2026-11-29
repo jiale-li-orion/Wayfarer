@@ -4,6 +4,8 @@ import type { Endpoints } from "../adapters/registry";
 import type { Entry, Ref } from "../shared/types";
 import { pathApi } from "../shared/paths";
 
+import { inferenceSummary, requestRows, requestPageSize } from "./inferenceProfile";
+
 const fileLimit = 1024 * 1024;
 const kinds = new Set(["wait", "compute", "communication", "write", "other"]);
 type Stage = {
@@ -114,6 +116,7 @@ export function parseRunProfile(source: string) {
     }
   }
   return {
+    ...(v.inference ? { inference: inferenceSummary(v.inference) } : {}),
     runId: v.runId as string,
     project: v.project as string,
     label: v.label as string,
@@ -174,11 +177,13 @@ export class RunProfiles {
     offset = 0,
     limit = 100,
     remember = false,
+    view = "stages",
   }: {
     ref: Ref;
     offset?: number;
     limit?: number;
     remember?: boolean;
+    view?: "requests" | "stages";
   }) {
     if (
       !ref ||
@@ -218,6 +223,25 @@ export class RunProfiles {
         project: summary.project,
         label: summary.label,
       });
+    if (!Number.isSafeInteger(offset) || offset < 0) throw Error("分页偏移无效");
+    const detailCount=Number(summary.inference?.detailCount ?? 0);
+    const requestOffset=Math.min(offset,detailCount);
+    let detail: {requests: ReturnType<typeof requestRows>; next?:number; offset:number} | undefined;
+    if (view==="requests") {
+      const ix=Math.floor(requestOffset/requestPageSize);
+      let rows: ReturnType<typeof requestRows>=[];
+      if (requestOffset<detailCount) {
+        const api=pathApi(endpoint.config);
+        const file=api.join(api.dirname(ref.path),"requests-"+String(ix).padStart(5,"0")+".json");
+        const stat=await endpoint.call<Entry>("stat",{path:file});
+        if (stat.kind!=="file" || stat.size>131072) throw Error("请求分页文件无效");
+        const buf=Buffer.from(await endpoint.call<string>("read",{path:file,offset:0,length:stat.size}),"base64");
+        if(buf.length!==stat.size) throw Error("请求分页文件读取不完整");
+        rows=requestRows(JSON.parse(buf.toString("utf8")),Math.min(requestPageSize,detailCount-ix*requestPageSize))
+          .slice(requestOffset%requestPageSize,requestOffset%requestPageSize+Math.max(1,Math.floor(limit)||100));
+      }
+      detail={requests:rows,offset:requestOffset,next:requestOffset+rows.length<detailCount?requestOffset+rows.length:undefined};
+    }
     offset = Math.min(count, Math.max(0, Math.floor(Number(offset) || 0)));
     limit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 100)));
     return {
@@ -228,13 +252,14 @@ export class RunProfiles {
         ...node,
         stageCount: stages.length,
       })),
-      stages: nodes
+      stages: detail ? [] : nodes
         .flatMap((node) =>
           node.stages.map((s) => ({ ...s, endpoint: node.endpoint })),
         )
         .slice(offset, offset + limit),
       offset,
       next: offset + limit < count ? offset + limit : undefined,
+      ...detail,
     };
   }
 }

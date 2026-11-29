@@ -6,7 +6,9 @@ import type { Ref } from "../shared/types";
 export type WorkloadFile = Ref & {
   kind: "model" | "profile" | "log" | "artifact";
   label?: string;
+  slot?: string;
 };
+const fileKey = (f: WorkloadFile) => JSON.stringify([f.kind, f.endpoint, f.slot ? ['slot',f.slot] : f.path]);
 export type WorkloadInput = {
   runId: string;
   endpoint: string;
@@ -179,6 +181,7 @@ export class Workloads {
         (f) =>
           !f ||
           !["model", "profile", "log", "artifact"].includes(f.kind) ||
+          (f.slot != null && (typeof f.slot !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(f.slot))) ||
           !this.validPath(f) ||
           (f.label != null &&
             (typeof f.label !== "string" || f.label.length > 256)),
@@ -212,16 +215,17 @@ export class Workloads {
         throw Error("运行编号已绑定其他端点");
       const merged = new Map(
         (old?.files ?? []).map((f) => [
-          JSON.stringify([f.kind, f.endpoint, f.path]),
+          fileKey(f),
           f,
         ]),
       );
       for (const f of files)
-        merged.set(JSON.stringify([f.kind, f.endpoint, f.path]), {
+        merged.set(fileKey(f), {
           kind: f.kind,
           endpoint: f.endpoint,
           path: f.path,
           label: f.label,
+          ...(f.slot ? { slot:f.slot } : {}),
         });
       const row: Workload = {
         ...old,

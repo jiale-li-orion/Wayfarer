@@ -1,4 +1,4 @@
-# Workspace Map · 0.14.0
+# Workspace Map · 0.15.0
 
 训练机主仓库 /data/users/lijiale/projects/agent-system-learning/workspace-map；本机镜像 /home/orion/agent-system-learning/workspace-map。开发在训练机独立工作树，本机安装与验收，产物留D盘。
 

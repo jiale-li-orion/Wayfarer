@@ -1574,7 +1574,7 @@
   },
   {
     "name": "map_runProfile",
-    "description": "List indexed performance reports or read a paginated v1 run record from one endpoint. Use remember to add the reference to the current map's recent reports.",
+    "description": "Read a v1 run or its inference request page (view=requests). Response next is the next offset. Omit ref to list reports.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1602,6 +1602,7 @@
           "minimum": 1,
           "maximum": 200
         },
+        "view": {"type":"string","enum":["stages","requests"]},
         "remember": {
           "type": "boolean"
         }

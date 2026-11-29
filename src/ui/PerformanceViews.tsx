@@ -710,6 +710,8 @@ export function TransferReport({ job }: { job: any }) {
   );
 }
 
+import { InferenceProfile } from "./InferenceProfile";
+
 function sameRef(a: Ref, b: Ref) {
   return a.endpoint === b.endpoint && a.path === b.path;
 }
@@ -873,6 +875,7 @@ export function RunsPanel({ call, initialRef }: { call: Call; initialRef?:Ref })
           )}
         </section>
       )}
+      {shown?.inference && <InferenceProfile key={JSON.stringify(shown.ref)} shown={shown} call={call} />}
       {shown && (
         <section className="performance-card">
           <div className="performance-head">
