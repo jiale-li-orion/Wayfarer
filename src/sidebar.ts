@@ -77,7 +77,7 @@ export function createSidebar(
                 mapId.slice(0, 8) +
                 " · Codex " +
                 (binding?.mapId?.slice(0, 8) ??
-                  (binding?.state === "missing" ? "待绑定" : "状态待查"))
+                  (binding?.state === "project" ? "按项目匹配" : binding?.state === "missing" ? "待绑定" : "状态待查"))
               : undefined,
           tooltip,
         }));

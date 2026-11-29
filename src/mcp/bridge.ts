@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { closeChild, grace, EXIT_GRACE_MS } from "../core/lifecycle";
 import type { Core } from "../core/core";
-import type { EndpointConfig } from "../shared/types";
+import type { Ref } from "../shared/types";
 export class Bridge {
   readonly id = randomUUID();
   private closed = false;
@@ -38,7 +38,13 @@ export class Bridge {
     private helperDir: string,
     private name: string,
     readonly mapId: string = randomUUID(),
+    private roots: () => Ref[] = () => [],
   ) {}
+  publishRoots() {
+    const frame = JSON.stringify({ workspaceRoots: this.roots() }) + "\n";
+    for (const child of this.children)
+      if (!this.closed && child.stdin.writable) child.stdin.write(frame);
+  }
   private event = (event: any) => {
     if (event.type === "job")
       for (const c of this.children)
@@ -113,12 +119,14 @@ export class Bridge {
                   this.id,
                   this.name,
                   this.mapId,
+                  target.id,
+                  JSON.stringify(this.roots()),
                 ],
                 { stdio: "pipe", windowsHide: true },
               )
             : spawn(
                 "python3",
-                ["-u", "-c", launcher, this.id, this.name, this.mapId],
+                ["-u", "-c", launcher, this.id, this.name, this.mapId, target.id, JSON.stringify(this.roots())],
                 {
                   stdio: "pipe",
                 },
@@ -206,13 +214,12 @@ export class Bridge {
       }
     }
   }
-  config(c = this.connections[0], windows = false) {
+  config(c = this.connections[0], windows = false, project = false) {
     if (!c) throw Error("A local or WSL connection is required for MCP");
     const args = [
       "-u",
       path.posix.join(c.helperDir, "mcp.py"),
-      "--map",
-      this.mapId,
+      ...(project ? ["--project"] : ["--map", this.mapId]),
     ];
     return windows && c.distro
       ? {

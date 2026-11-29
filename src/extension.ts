@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import { watch } from "node:fs";
 import { MachineStore } from "./core/machines";
 import { randomUUID } from "node:crypto";
-import { createWorkspaceCommands } from "./workspaces";
+import { createWorkspaceCommands, nativeRef } from "./workspaces";
 import { createEnvironmentView } from "./environmentView";
 import { createSidebar } from "./sidebar";
 import { createStorageView } from "./storageView";
@@ -164,7 +164,12 @@ export async function activate(context: vscode.ExtensionContext) {
     path.join(context.extensionPath, "dist/helpers"),
     vscode.workspace.name ?? "Workspace Map",
     stored,
+    () => (vscode.workspace.workspaceFolders ?? []).flatMap(folder => {
+      const ref = nativeRef(core, folder.uri);
+      return ref ? [ref] : [];
+    }),
   );
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => bridge.publishRoots()));
   core.agentStats = () => bridge.stats();
   active = { core, bridge, release };
   void bridge.start();
@@ -599,7 +604,7 @@ export async function activate(context: vscode.ExtensionContext) {
       { title: "Agent 所在环境" },
     );
   };
-  const commands = async (name: string): Promise<any> => {
+  const commands = async (name: string, project = false): Promise<any> => {
     if (name === "favorites")
       return vscode.commands.executeCommand("workspaceMap.favorites");
     if (name === "logs") {
@@ -652,7 +657,7 @@ export async function activate(context: vscode.ExtensionContext) {
     if (name === "codex") {
       const c = await chooseConnection();
       if (c) {
-        const result = await connectCodex(core, bridge, c.c.endpoint);
+        const result = await connectCodex(core, bridge, c.c.endpoint, project);
         bindingCache = undefined;
         core.emit("event", { type: "agentBinding" });
         void vscode.window.showInformationMessage(
@@ -675,6 +680,7 @@ export async function activate(context: vscode.ExtensionContext) {
           bridge,
           c.c.endpoint,
           profile.path,
+          project,
         );
         void vscode.window.showInformationMessage(
           "已更新 " + profile.label + "，重新加载该 dsh profile 生效。",
@@ -814,6 +820,8 @@ export async function activate(context: vscode.ExtensionContext) {
     }));
     const choice = await vscode.window.showQuickPick(
       [
+        { label: "Codex 按启动项目匹配", name: "project-codex" },
+        { label: "dsh 按启动项目匹配", name: "project-dsh" },
         { label: "绑定 Codex 到此窗口", name: "codex" },
         { label: "绑定 dsh 到此窗口", name: "dsh" },
         { label: "复制当前地图 ID", name: "copy" },
@@ -831,7 +839,7 @@ export async function activate(context: vscode.ExtensionContext) {
     );
     if (choice?.name === "copy")
       await vscode.env.clipboard.writeText(current.mapId);
-    else if (choice) await commands(choice.name);
+    else if (choice) await commands(choice.name.replace(/^project-/, ""), choice.name.startsWith("project-"));
   });
   register("workspaceMap.logs", () => commands("logs"));
   context.subscriptions.push(createSidebar(core, bridge.mapId, codexBinding));
