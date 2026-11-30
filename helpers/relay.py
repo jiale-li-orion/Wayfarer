@@ -17,7 +17,9 @@ if len(socket_path.encode()) > 100:
     socket_path = os.path.join(socket_root, session + '.sock')
 record_path = os.path.join(ROOT, session + '.json')
 record = dict(id=session, mapId=map_id, state='running', token=token, socket=socket_path,
-              pid=os.getpid(), name=name, created=time.time())
+              pid=os.getpid(), name=name, created=time.time(),
+              endpoint=sys.argv[4] if len(sys.argv) > 4 else None,
+              roots=json.loads(sys.argv[5]) if len(sys.argv) > 5 else [])
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(socket_path)
 os.chmod(socket_path, 0o600)
@@ -112,6 +114,10 @@ emit(dict(ready=True, session=session, mapId=map_id, socket=socket_path, registr
 try:
     for line in sys.stdin:
         msg = json.loads(line)
+        if 'workspaceRoots' in msg:
+            record['roots'] = msg['workspaceRoots']
+            publish()
+            continue
         if msg.get('shutdown'):
             record['state'] = 'closing'
             publish()

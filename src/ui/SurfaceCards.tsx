@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 export type MachineMetric = {
   endpoint: string;
   name: string;
@@ -19,6 +19,8 @@ export type MachineMetric = {
   };
   gpus: {
     id: string;
+    index?: number;
+    name?: string;
     utilization?: number;
     memoryTotal?: number;
     memoryUsed?: number;
@@ -39,6 +41,7 @@ export const percent = (v?: number) => (v == null ? "—" : Math.round(v) + "%")
 export type Pick = {
   kind:
     | "machine"
+    | "budget"
     | "processes"
     | "gpu"
     | "disk"
@@ -65,10 +68,20 @@ export function MachineTile({
   togglePair: () => void;
   mount?: string;
 }) {
-  const volume =
-    m.volumes.find((v) => v.path === mount) ??
-    m.volumes.find((v) => v.path === "/") ??
-    m.volumes[0];
+  const volume = mount ? m.volumes.find(v => v.path === mount)
+    : (m.volumes.find(v => v.path === "/") ?? m.volumes[0]);
+  const lastMount = useRef<{path: string; available: number; stamp: number} | undefined>(undefined);
+  useEffect(() => {
+    if (volume?.path === mount && volume?.available != null && m.stamp)
+      lastMount.current = { path: volume.path, available: volume.available, stamp: m.stamp };
+    else if (lastMount.current?.path !== mount) lastMount.current = undefined;
+  }, [mount, volume, m.stamp]);
+  const missing = mount && !volume;
+  const last = missing && lastMount.current?.path === mount ? lastMount.current : undefined;
+  const outdated = m.status === "online" && m.stamp != null && Date.now() - m.stamp >= 30000;
+  const time = m.stamp && new Date(m.stamp).toLocaleTimeString();
+  const status = outdated ? "stale" : m.status;
+  const wsl = m.kind === "wsl";
   const open = (kind: Pick["kind"], extra: Partial<Pick> = {}) =>
     pick({ kind, endpoint: m.endpoint, ...extra });
   return (
@@ -76,20 +89,20 @@ export function MachineTile({
       className={"wf-machine nodrag nopan " + (pairing ? "paired" : "")}
       aria-label={m.name}
       data-machine={m.endpoint}
+      data-stale={outdated || m.status === "offline"}
     >
       <header>
         <button className="machine-name" onClick={() => open("machine")}>
           {m.name.replace(/ · SSH$/, "")}
         </button>
         <span
-          className={"availability " + (m.status ?? "waiting")}
+          className={"availability " + (status ?? "waiting")}
           title={m.stamp ? new Date(m.stamp).toLocaleTimeString() : undefined}
         >
-          {m.status === "online"
+          {status === "online"
             ? "在线"
-            : m.status === "offline"
-              ? "离线" +
-                (m.stamp ? " · " + new Date(m.stamp).toLocaleTimeString() : "")
+            : status === "offline" || outdated
+              ? (outdated ? "采样延迟" : "离线") + (time ? " · " + time : "")
               : "读取中"}
         </span>
         {m.kind === "ssh" && (
@@ -111,8 +124,8 @@ export function MachineTile({
             <span> / {m.wslBudget.visibleCpus} 核</span>
           )}
         </button>
-        <button onClick={() => open("processes", { sort: "rss" })}>
-          {m.kind === "wsl" && m.wslBudget ? "内存上限" : "可用内存"}{" "}
+        <button onClick={() => wsl ? open("budget") : open("processes", { sort: "rss" })}>
+          {wsl ? "内存上限" : "可用内存"}{" "}
           <b>
             {m.kind === "wsl" && m.wslBudget
               ? (m.wslBudget?.config.memory?.replace(
@@ -124,7 +137,7 @@ export function MachineTile({
                   : m.wslBudget.config.invalid?.includes("memory")
                     ? "配置待核对"
                     : "系统默认 · 实测 " + capacity(m.wslBudget.visibleMemory)))
-              : capacity(m.memoryAvailable)}
+              : wsl ? "待读取" : capacity(m.memoryAvailable)}
           </b>
         </button>
       </div>
@@ -134,13 +147,13 @@ export function MachineTile({
             GPU <span>利用率 · 可用显存</span>
           </div>
           <div className="device-grid">
-            {m.gpus.map((g, i) => (
+            {m.gpus.map((g) => (
               <button
                 key={g.id}
                 onClick={() => open("gpu", { id: g.id })}
                 aria-label={
                   "GPU " +
-                  i +
+                  (g.index ?? g.name ?? g.id) +
                   "，利用率 " +
                   percent(g.utilization) +
                   "，可用显存 " +
@@ -152,7 +165,7 @@ export function MachineTile({
                 }
               >
                 <span>
-                  <b>{i}</b>
+                  <b title={g.name ?? g.id}>{g.index ?? g.name ?? g.id}</b>
                   {percent(g.utilization)}
                 </span>
                 <strong>
@@ -174,11 +187,11 @@ export function MachineTile({
       )}
       <button
         className="mount"
-        title={volume?.path}
-        onClick={() => open("disk", { path: volume?.path })}
+        title={mount ?? volume?.path}
+        onClick={() => open("disk", { path: mount ?? volume?.path })}
       >
-        <span>{volume?.path ?? "磁盘"}</span>
-        <span>{capacity(volume?.available)} 可用</span>
+        <span>{mount ?? volume?.path ?? "磁盘"}</span>
+        <span>{missing ? (last ? `本次缺测 · ${capacity(last.available)} @ ${new Date(last.stamp).toLocaleTimeString()}` : "本次缺测") : capacity(volume?.available) + " 可用"}</span>
       </button>
     </article>
   );

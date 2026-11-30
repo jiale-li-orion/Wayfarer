@@ -30,9 +30,9 @@ export async function readCodexBinding(core: Core, endpoint: string) {
   if (!codex) return { state: "unavailable" as const };
   const value = await configuredCodex(e, codex, info.home);
   const args = value?.transport?.args ?? [];
-  const index = args.indexOf("--map");
+  const index = args.findIndex(flag => flag === "--map" || flag === "--map-id");
   return {
-    state: value ? value.enabled === false ? "disabled" as const : "configured" as const : "missing" as const,
+    state: value?.enabled !== false && args.includes("--project") ? "project" as const : value ? value.enabled === false ? "disabled" as const : "configured" as const : "missing" as const,
     mapId: index >= 0 ? args[index + 1] : undefined,
   };
 }
@@ -81,6 +81,7 @@ export async function connectCodex(
   core: Core,
   bridge: Bridge,
   endpoint: string,
+  project = false,
 ) {
   const e = core.endpoints.get(endpoint);
   const info = await e.call("info");
@@ -88,7 +89,7 @@ export async function connectCodex(
   if (!codex) throw Error("Codex CLI not found on selected endpoint");
   const c = bridge.connections.find((x) => x.endpoint === endpoint);
   if (!c) throw Error("Choose a local or WSL MCP endpoint");
-  const config = bridge.config(c);
+  const config = bridge.config(c, false, project);
   const current = await configuredCodex(e, codex, info.home);
   if (current) {
     const previous = current.transport?.args;
@@ -96,15 +97,13 @@ export async function connectCodex(
       throw Error("当前 Codex 入口与此窗口的启动方式不同，请先核对 MCP 配置");
     const helper = previous.findIndex((value) =>
       typeof value === "string" && /\/workspace-map\/client\/[a-f0-9]+\/mcp\.py$/.test(value));
-    const binding = previous.indexOf("--map");
-    const legacy = previous.indexOf("--session");
-    const index = binding >= 0 ? binding : legacy;
-    if (helper < 0 || index < 0 || !previous[index + 1])
+    const index = previous.findIndex(flag => ["--map", "--map-id", "--session", "--project"].includes(flag));
+    const count = previous[index] === "--project" ? 1 : 2;
+    if (helper < 0 || index < 0 || (count === 2 && !previous[index + 1]))
       throw Error("当前配置的启动参数需通过 MCP 配置界面调整");
     const next = previous.slice();
     next[helper] = config.args[1];
-    next[index] = "--map";
-    next[index + 1] = bridge.mapId;
+    next.splice(index, count, ...config.args.slice(2));
     if (JSON.stringify(next) === JSON.stringify(previous)) return "";
     await execute(e, [e.config.python ?? "python3", "-c", replaceCodexArgs, JSON.stringify(previous), JSON.stringify(next)], info.home);
     return "";
@@ -176,6 +175,7 @@ export async function connectDsh(
   bridge: Bridge,
   endpoint: string,
   profile: string,
+  project = false,
 ) {
   const e = core.endpoints.get(endpoint);
   const c = bridge.connections.find((x) => x.endpoint === endpoint);
@@ -209,7 +209,7 @@ export async function connectDsh(
     throw Error(
       "Current dsh profile has no supported plugin sequence; inspect the running version before adapting",
     );
-  const config = bridge.config(c);
+  const config = bridge.config(c, false, project);
   const own = {
     id: "mcp-workspace-map",
     name: "@deepseek-ai/dsh-mcp-client",

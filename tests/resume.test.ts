@@ -369,7 +369,12 @@ test("one MCP client survives 50 rebinds and ten instance replacements with boun
   process.env.HOME = f.root;
   const mapId = "stable-fixture-map";
   let core = await f.open();
-  let bridge = new Bridge(core, path.resolve("helpers"), "same-name", mapId);
+  const endpoint = core.endpoints.configs().find(e => e.kind === "local")!.id;
+  const roots = () => [{ endpoint, path: f.source }, { endpoint, path: f.target }];
+  const child = path.join(f.source, "nested");
+  await fs.mkdir(child);
+  await fs.writeFile(path.join(f.source, "marker"), "first project");
+  let bridge = new Bridge(core, path.resolve("helpers"), "same-name", mapId, roots);
   let otherCore = new Core(
     path.join(f.root, "other-state"),
     path.resolve("helpers/endpoint.py"),
@@ -381,10 +386,12 @@ test("one MCP client survives 50 rebinds and ten instance replacements with boun
     path.resolve("helpers"),
     "same-name",
     "other-map",
+    () => [{endpoint: otherCore.endpoints.configs().find(e => e.kind === "local")!.id, path: f.root}, {endpoint: "another-host", path: child}],
   );
   await bridge.start();
   await other.start();
-  const client = spawn("python3", ["-u", "helpers/mcp.py", "--map", mapId], {
+  const client = spawn("python3", ["-u", path.resolve("helpers/mcp.py"), "--project"], {
+    cwd: child,
     stdio: "pipe",
     env: { ...process.env },
   });
@@ -437,7 +444,13 @@ test("one MCP client survives 50 rebinds and ten instance replacements with boun
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
         "\n",
     );
-    assert.equal((await connected()).mapId, mapId);
+    const initial = await connected();
+    assert.equal(initial.mapId, mapId);
+    assert.equal(initial.bindingSource, "project");
+    assert.deepEqual(initial.projectRoot, roots()[0]);
+    assert.equal(initial.launchDirectory, child);
+    const marker = await tool("read", { ref: { endpoint: "source", path: path.join(f.source, "marker") } });
+    assert.equal(Buffer.from(marker.data, "base64").toString(), "first project");
     for (let i = 0; i < 50; i++) {
       await tool("bind", { mapId: i % 2 ? mapId : "other-map" });
       await connected();

@@ -149,6 +149,7 @@ export async function compareMachines(
         gpus: ((sample.gpus ?? []) as any[]).map((gpu) => ({
           id: gpu.id as string,
           name: gpu.name as string,
+          index: (gpu.adapterIndex ?? gpu.index) as number | undefined,
           utilization: gpu.utilization as number | undefined,
           memoryUsed: (gpu.memoryUsed ?? gpu.dedicatedUsed) as
             number | undefined,

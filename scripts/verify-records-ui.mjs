@@ -78,12 +78,12 @@ try {
   result.menu = await read('document.querySelector(".surface-menu").innerText');
   assert(!/导出|打开模型记录|打开耗时记录/.test(result.menu));
   await read('document.querySelector(".surface-menu summary").click()');
-  for (const [index, sort] of [
-    [0, "cpuPercent"],
-    [1, "rss"],
+  for (const [machine, index, sort] of [
+    ["wsl-ubuntu", 0, "cpuPercent"],
+    [await read('document.querySelector(".wf-machine:not([data-machine=wsl-ubuntu])").dataset.machine'), 1, "rss"],
   ]) {
     await read(
-      `document.querySelectorAll('[data-machine="wsl-ubuntu"] .machine-metrics button')[${index}].click()`,
+      `document.querySelectorAll('[data-machine="${machine}"] .machine-metrics button')[${index}].click()`,
     );
     await wait(() =>
       read(

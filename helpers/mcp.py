@@ -4,7 +4,8 @@ import sys, os, json, socket, argparse, uuid, threading, time, select, ctypes, r
 from concurrent.futures import ThreadPoolExecutor
 parser = argparse.ArgumentParser()
 parser.add_argument('--session')
-parser.add_argument('--map', dest='map_id')
+parser.add_argument('--map', '--map-id', dest='map_id')
+parser.add_argument('--project', action='store_true')
 opts = parser.parse_args()
 ROOT = os.path.expanduser('~/.local/share/workspace-map/sessions')
 os.makedirs(ROOT, mode=0o700, exist_ok=True)
@@ -31,6 +32,29 @@ def sessions():
             if os.path.exists(value['socket']): result.append(value)
         except (OSError, ValueError, KeyError): pass
     return result
+def public_session(s):
+    return {k: s.get(k) for k in ('id', 'mapId', 'name', 'state', 'endpoint', 'roots', 'created')}
+
+def project_matches(values, cwd):
+    if cwd in ('/', os.path.realpath(os.path.expanduser('~'))):
+        return []
+    best, matches = -1, []
+    for session in values:
+        for ref in session.get('roots', []):
+            if not session.get('endpoint') or ref.get('endpoint') != session['endpoint']:
+                continue
+            path = ref.get('path')
+            if not path or not os.path.isabs(path):
+                continue
+            root = os.path.realpath(path)
+            if os.path.commonpath((cwd, root)) != root:
+                continue
+            if len(root) > best:
+                best, matches = len(root), []
+            if len(root) == best and all(s['id'] != session['id'] for s, _ in matches):
+                matches.append((session, ref))
+    return matches
+
 class MapUnavailable(RuntimeError):
     pass
 
@@ -39,6 +63,9 @@ class Client:
         self.lock = threading.Condition(threading.RLock())
         self.send_lock = threading.Lock()
         self.map_id, self.session = opts.map_id, opts.session
+        self.source = 'explicit' if self.map_id or self.session else 'project' if opts.project else 'manual'
+        self.cwd = os.path.realpath(os.getcwd()) if self.source == 'project' else None
+        self.project_root, self.reason = None, None
         self.conn, self.current = None, None
         self.pending = {}
         self.state, self.generation, self.stopped = 'waiting', 0, False
@@ -57,7 +84,8 @@ class Client:
     def status(self):
         with self.lock:
             return dict(mapId=self.map_id, id=self.current.get('id') if self.current else None,
-                        state=self.state, bindingGeneration=self.generation,
+                        state=self.state, bindingGeneration=self.generation, bindingSource=self.source,
+                        launchDirectory=self.cwd, projectRoot=self.project_root, reason=self.reason,
                         pendingRequests=len(self.pending), subscriptions=int(self.state == 'connected'),
                         registryWatch=self.watch >= 0, waitingPoll=self.watch < 0 and self.state == 'waiting',
                         recoveryFlows=int(not self.stopped), snapshot=self.snapshot,
@@ -83,6 +111,7 @@ class Client:
         with self.lock:
             self.generation += 1
             self.map_id, self.session = map_id, session
+            self.source, self.project_root, self.reason = 'manual', None, None
             self.state, self.snapshot = 'waiting', None
             self.current = None
             self.disconnect(self.conn)
@@ -94,11 +123,22 @@ class Client:
         with self.lock:
             if self.map_id: matches = [s for s in values if s.get('mapId', s['id']) == self.map_id]
             elif self.session: matches = [s for s in values if s['id'] == self.session]
-            else: return None
-            if len(matches) > 1:
-                self.state = 'ambiguous'
+            elif self.source == 'project':
+                ranked = project_matches(values, self.cwd)
+                matches = [s for s, _ in ranked]
+                if len(ranked) == 1:
+                    self.project_root = ranked[0][1]
+            else:
+                self.reason = 'select_map'
                 return None
-            if not matches: return None
+            if len(matches) > 1:
+                self.state, self.reason = 'ambiguous', 'ambiguous'
+                return None
+            if not matches:
+                self.state = 'waiting'
+                self.reason = 'bound_map_offline' if self.map_id or self.session else 'no_project_match'
+                return None
+            self.reason = 'connecting'
             # Legacy runtime binding is promoted after its first successful lookup.
             current = matches[0]
             self.map_id = current.get('mapId', current['id'])
@@ -111,9 +151,9 @@ class Client:
     def supervise(self):
         while not self.stopped:
             conn = None
-            current = self.choose()
+            with self.lock:
+                current, generation = self.choose(), self.generation
             if current:
-                with self.lock: generation = self.generation
                 try:
                     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     conn.connect(current['socket'])
@@ -134,7 +174,7 @@ class Client:
                                     self.snapshot = msg.get('result')
                                     # Snapshot is published before enabling new requests/events.
                                     notice(dict(type='resumed', mapId=self.map_id, id=current['id'], snapshot=self.snapshot))
-                                    self.state = 'connected'
+                                    self.state, self.reason = 'connected', None
                                     self.lock.notify_all()
                                 elif 'id' in msg:
                                     waiter = self.pending.pop(msg['id'], None)
@@ -165,12 +205,10 @@ class Client:
             except (OSError, ValueError):
                 if not self.stopped: time.sleep(0.1)
     def unavailable(self):
-        available = [{k: s.get(k) for k in ('mapId', 'id', 'name', 'state')}
-                     for s in sessions() if s.get('state', 'running') == 'running']
+        available = [public_session(s) for s in sessions() if s.get('state', 'running') == 'running']
         return MapUnavailable(json.dumps(dict(code='MAP_UNAVAILABLE', mapId=self.map_id,
             state=self.state, availableMaps=available,
-            reason='ambiguous' if self.state == 'ambiguous' else
-                   'connecting' if any(s.get('mapId') == self.map_id for s in available) else 'bound_map_offline',
+            reason=self.reason or 'connecting', bindingSource=self.source, projectRoot=self.project_root,
             suggestedMapId=available[0].get('mapId') if len(available) == 1 and
                            available[0].get('mapId') != self.map_id else None,
             message='Open the bound workspace, or confirm a listed map and use map_bind.'), ensure_ascii=False))
@@ -209,7 +247,7 @@ class Client:
         if method in BACKGROUND: args.setdefault('operationId', uuid.uuid4().hex)
         with self.lock:
             binding = self.generation
-            if not self.map_id and not self.session: raise ValueError('Select a mapId with map_bind')
+            if not self.map_id and not self.session: raise self.unavailable()
         interrupted = False
         while True:
             try:
@@ -240,12 +278,12 @@ def handle(message):
     try:
         if method == 'initialize':
             target = opts.map_id or opts.session
-            result = dict(protocolVersion=params.get('protocolVersion') if params.get('protocolVersion') in ('2024-11-05', '2025-03-26', '2025-06-18') else '2025-06-18', capabilities=dict(tools=dict(listChanged=False), logging={}), serverInfo=dict(name='workspace-map', version='0.13.0'), instructions=('Bound to map ' + target + '. Switch maps only on explicit user request. ' if target else 'Select a mapId with map_sessions and map_bind. ') + 'Long operations return a durable job and operationId. Resume queries the original receipt before submitting again. Paths and permissions belong to each endpoint. Windows delete uses recycle bin; Linux/WSL deletion is permanent.')
+            result = dict(protocolVersion=params.get('protocolVersion') if params.get('protocolVersion') in ('2024-11-05', '2025-03-26', '2025-06-18') else '2025-06-18', capabilities=dict(tools=dict(listChanged=False), logging={}), serverInfo=dict(name='workspace-map', version='0.14.0'), instructions=('Bound to map ' + target + '. Switch maps only on explicit user request. ' if target else 'Use map_connection to inspect the project binding. Ask the user to select an ambiguous workspace. ' if opts.project else 'Select a mapId with map_sessions and map_bind. ') + 'Long operations return a durable job and operationId. Resume queries the original receipt before submitting again. Paths and permissions belong to each endpoint. Windows delete uses recycle bin; Linux/WSL deletion is permanent.')
         elif method in ('ping', 'logging/setLevel'): result = {}
         elif method == 'tools/list': result = dict(tools=TOOLS)
         elif method == 'tools/call':
             name, args = params['name'], params.get('arguments', {})
-            if name == 'map_sessions': value = [{k: s.get(k) for k in ('id','mapId','state','name','created')} for s in sessions()]
+            if name == 'map_sessions': value = [public_session(s) for s in sessions()]
             elif name == 'map_connection': value = client.status()
             elif name == 'map_bind':
                 if not args.get('mapId') and not args.get('session'): raise ValueError('Provide mapId or session')
