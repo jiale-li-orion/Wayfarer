@@ -19,8 +19,6 @@ type Item = {
 /** Native navigation only: the editor canvas owns directory reads and watches. */
 export function createSidebar(
   core: Core,
-  mapId: string,
-  codexBinding: () => Promise<{ mapId?: string; state: string }>,
 ): vscode.Disposable {
   const changes = new vscode.EventEmitter<Item | undefined>();
   const groups: Item[] = [
@@ -41,7 +39,8 @@ export function createSidebar(
     },
   ];
   const advanced = [
-    ["bindWindow", "绑定此窗口", "plug", "此窗口的持久地图 ID · " + mapId],
+    ["connectCodex", "接入 Codex", "plug"],
+    ["connectDsh", "接入 dsh", "plug"],
     ["mcpConfig", "MCP 配置", "settings-gear"],
     [
       "logs",
@@ -71,23 +70,11 @@ export function createSidebar(
         id:"service:"+s.id,label:s.name,icon:"pulse",command:"workspaceMap.inspectService",args:[s.id]
       }));
       if (item.group === "advanced") {
-        const binding =
-          item.group === "advanced"
-            ? await codexBinding().catch(() => undefined)
-            : undefined;
         return advanced.map(([command, label, icon, tooltip]) => ({
           id: command,
           label,
           icon,
           command: "workspaceMap." + command,
-          description:
-            command === "bindWindow"
-              ? "窗口 " +
-                mapId.slice(0, 8) +
-                " · Codex " +
-                (binding?.mapId?.slice(0, 8) ??
-                  (binding?.state === "project" ? "按项目匹配" : binding?.state === "missing" ? "待绑定" : "状态待查"))
-              : undefined,
           tooltip,
         }));
       }
