@@ -214,12 +214,12 @@ export class Bridge {
       }
     }
   }
-  config(c = this.connections[0], windows = false, project = false) {
+  config(c = this.connections[0], windows = false) {
     if (!c) throw Error("A local or WSL connection is required for MCP");
     const args = [
       "-u",
       path.posix.join(c.helperDir, "mcp.py"),
-      ...(project ? ["--project"] : ["--map", this.mapId]),
+      "--shared",
     ];
     return windows && c.distro
       ? {

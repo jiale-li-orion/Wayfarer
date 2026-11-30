@@ -6,6 +6,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--session')
 parser.add_argument('--map', '--map-id', dest='map_id')
 parser.add_argument('--project', action='store_true')
+parser.add_argument('--shared', action='store_true')
 opts = parser.parse_args()
 ROOT = os.path.expanduser('~/.local/share/workspace-map/sessions')
 os.makedirs(ROOT, mode=0o700, exist_ok=True)
@@ -55,6 +56,9 @@ def project_matches(values, cwd):
                 matches.append((session, ref))
     return matches
 
+class BindingChanged(RuntimeError):
+    pass
+
 class MapUnavailable(RuntimeError):
     pass
 
@@ -63,7 +67,8 @@ class Client:
         self.lock = threading.Condition(threading.RLock())
         self.send_lock = threading.Lock()
         self.map_id, self.session = opts.map_id, opts.session
-        self.source = 'explicit' if self.map_id or self.session else 'project' if opts.project else 'manual'
+        self.source = 'explicit' if self.map_id or self.session else 'project' if opts.project else 'shared'
+        self.unreachable = set()
         self.cwd = os.path.realpath(os.getcwd()) if self.source == 'project' else None
         self.project_root, self.reason = None, None
         self.conn, self.current = None, None
@@ -121,6 +126,20 @@ class Client:
     def choose(self):
         values = [s for s in sessions() if s.get('state', 'running') == 'running']
         with self.lock:
+            if self.source == 'shared':
+                self.unreachable.intersection_update(s['id'] for s in values)
+                candidates = [s for s in values if s['id'] not in self.unreachable]
+                if not candidates:
+                    self.state, self.reason = 'waiting', 'no_ready_window'
+                    return None
+                current = min(candidates, key=lambda s: (s.get('created', 0), s['id']))
+                selected = current.get('mapId', current['id'])
+                if self.map_id and self.map_id != selected:
+                    self.generation += 1
+                    self.snapshot = None
+                    self.lock.notify_all()
+                self.map_id, self.reason = selected, 'connecting'
+                return current
             if self.map_id: matches = [s for s in values if s.get('mapId', s['id']) == self.map_id]
             elif self.session: matches = [s for s in values if s['id'] == self.session]
             elif self.source == 'project':
@@ -156,7 +175,12 @@ class Client:
             if current:
                 try:
                     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    conn.connect(current['socket'])
+                    try:
+                        conn.connect(current['socket'])
+                    except (ConnectionRefusedError, FileNotFoundError):
+                        if self.source == 'shared':
+                            with self.lock: self.unreachable.add(current['id'])
+                        raise
                     attach = uuid.uuid4().hex
                     with self.lock:
                         if generation != self.generation or self.stopped: continue
@@ -206,6 +230,9 @@ class Client:
                 if not self.stopped: time.sleep(0.1)
     def unavailable(self):
         available = [public_session(s) for s in sessions() if s.get('state', 'running') == 'running']
+        if self.source == 'shared':
+            return MapUnavailable(json.dumps(dict(code='MAP_STARTING' if available else 'NO_VSCODE_WINDOW',
+                message='正在连接 VS Code 中的 Wayfarer' if available else '等待 VS Code 启动 Wayfarer'), ensure_ascii=False))
         return MapUnavailable(json.dumps(dict(code='MAP_UNAVAILABLE', mapId=self.map_id,
             state=self.state, availableMaps=available,
             reason=self.reason or 'connecting', bindingSource=self.source, projectRoot=self.project_root,
@@ -219,11 +246,11 @@ class Client:
             raise ValueError('IPC request exceeds 8 MiB; use file transfer for large content')
         with self.lock:
             while self.state != 'connected' and not self.stopped:
-                if binding != self.generation: raise RuntimeError('Map binding changed')
+                if binding != self.generation: raise BindingChanged('Map binding changed')
                 if not wait_for_resume: raise self.unavailable()
                 self.lock.wait()
             if self.stopped: raise RuntimeError('MCP client closed')
-            if binding != self.generation: raise RuntimeError('Map binding changed')
+            if binding != self.generation: raise BindingChanged('Map binding changed')
             conn = self.conn
             waiter = dict(done=threading.Event())
             self.pending[rid] = waiter
@@ -231,7 +258,7 @@ class Client:
             with self.send_lock: conn.sendall(frame)
             waiter['done'].wait()
             with self.lock:
-                if binding != self.generation: raise RuntimeError('Map binding changed')
+                if binding != self.generation: raise BindingChanged('Map binding changed')
             if 'error' in waiter:
                 error = waiter['error']
                 if isinstance(error, Exception): raise error
@@ -246,17 +273,32 @@ class Client:
         args = dict(args)
         if method in BACKGROUND: args.setdefault('operationId', uuid.uuid4().hex)
         with self.lock:
+            if self.source == 'shared' and self.state != 'connected':
+                self.wake()
+                self.lock.wait_for(lambda: self.state == 'connected' or self.stopped, timeout=2)
             binding = self.generation
+            owner = self.map_id
             if not self.map_id and not self.session: raise self.unavailable()
         interrupted = False
+        reconnected = False
         while True:
             try:
                 if interrupted:
                     original = self.request('operation', dict(operationId=args['operationId']), binding, wait_for_resume=True)
                     if original: return original
                 return self.request(method, args, binding)
-            except ConnectionError:
+            except (ConnectionError, BindingChanged):
+                if self.source == 'shared' and method in ('endpoints', 'inferenceServices') and not reconnected:
+                    reconnected = True
+                    with self.lock:
+                        self.wake()
+                        self.lock.wait_for(lambda: self.state == 'connected' or self.stopped, timeout=2)
+                        binding = self.generation
+                    continue
                 if method not in BACKGROUND: raise
+                if self.source == 'shared':
+                    raise RuntimeError(json.dumps(dict(code='RECEIPT_PENDING', mapId=owner,
+                        operationId=args['operationId'], message='原窗口的操作结果待核对'), ensure_ascii=False))
                 interrupted = True
     def close(self):
         with self.lock:
@@ -278,9 +320,9 @@ def handle(message):
     try:
         if method == 'initialize':
             target = opts.map_id or opts.session
-            result = dict(protocolVersion=params.get('protocolVersion') if params.get('protocolVersion') in ('2024-11-05', '2025-03-26', '2025-06-18') else '2025-06-18', capabilities=dict(tools=dict(listChanged=False), logging={}), serverInfo=dict(name='workspace-map', version='0.15.1'), instructions=('Bound to map ' + target + '. Switch maps only on explicit user request. ' if target else 'Use map_connection to inspect the project binding. Ask the user to select an ambiguous workspace. ' if opts.project else 'Select a mapId with map_sessions and map_bind. ') + 'Long operations return a durable job and operationId. Resume queries the original receipt before submitting again. Paths and permissions belong to each endpoint. Windows delete uses recycle bin; Linux/WSL deletion is permanent.')
+            result = dict(protocolVersion=params.get('protocolVersion') if params.get('protocolVersion') in ('2024-11-05', '2025-03-26', '2025-06-18') else '2025-06-18', capabilities=dict(tools=dict(listChanged=False), logging={}), serverInfo=dict(name='workspace-map', version='0.16.0'), instructions=('Bound to map ' + target + '. Switch maps only on explicit user request. ' if target else 'Use map_connection to inspect the project binding. Ask the user to select an ambiguous workspace. ' if opts.project else 'Clients share the running VS Code host automatically. ') + 'Long operations return a durable job and operationId. Resume queries the original receipt before submitting again. Paths and permissions belong to each endpoint. Windows delete uses recycle bin; Linux/WSL deletion is permanent.')
         elif method in ('ping', 'logging/setLevel'): result = {}
-        elif method == 'tools/list': result = dict(tools=TOOLS)
+        elif method == 'tools/list': result = dict(tools=[t for t in TOOLS if client.source != 'shared' or t['name'] != 'map_bind'])
         elif method == 'tools/call':
             name, args = params['name'], params.get('arguments', {})
             if name == 'map_sessions': value = [public_session(s) for s in sessions()]

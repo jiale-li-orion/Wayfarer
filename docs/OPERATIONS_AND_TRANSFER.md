@@ -16,4 +16,4 @@ VS Code 宿主通过已登记的两条 SSH 连接建立只服务当前任务的 
 
 - `map_patrolGroups` 查询当前地图的巡检组，再用 `map_systemResources({groupId})` 取精简快照。
 - `map_transfer({...,transport:"relay"})` 可指定本次只走兼容路径。默认按用户对机器对的设置选择。
-- 侧边栏「诊断与接入 → 绑定此窗口」显示窗口地图与 Codex 目标。确认后更新对应启动参数。可为 Codex 或 dsh 选择「按启动项目匹配」。该模式从 MCP 子进程的工作目录出发，在同一端点选择路径最长的工作区根。家目录、无匹配和同路径多窗口需要从 map_sessions 选择并调用 map_bind；map_connection 返回启动目录、绑定来源和匹配根。已接入的客户端按原地图恢复。旧地图离线时 MCP 给出原因与可选窗口，当前运行中的客户端仍可用 `map_bind` 显式切换。
+- 多个 Agent 默认共享同一个运行中的 VS Code 宿主。关闭目录画布后连接仍然有效。宿主窗口关闭时，各客户端转到剩余窗口；最后一个窗口关闭后等待 Wayfarer 再次启动。原窗口已受理的写操作按 operationId 核对。

@@ -885,3 +885,8 @@ test("successful final commit remains completed when shutdown arrives at its ack
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("shared MCP clients fail over together without replaying a mutation", async () => {
+  const {execFileSync}=await import("node:child_process");
+  execFileSync("python3", ["tests/test_shared_host.py"], {timeout:20000});
+});
