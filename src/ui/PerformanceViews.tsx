@@ -710,11 +710,13 @@ export function TransferReport({ job }: { job: any }) {
   );
 }
 
+import { InferenceProfile } from "./InferenceProfile";
+
 function sameRef(a: Ref, b: Ref) {
   return a.endpoint === b.endpoint && a.path === b.path;
 }
 
-export function RunsPanel({ call, initialRef }: { call: Call; initialRef?:Ref }) {
+export function RunsPanel({ call, initialRef,profiles,title }: { call: Call; initialRef?:Ref;profiles?:Profile[];title?:string }) {
   const [index, setIndex] = useState<Profile[]>([]);
   const [first, setFirst] = useState<any>();
   const [second, setSecond] = useState<any>();
@@ -725,6 +727,7 @@ export function RunsPanel({ call, initialRef }: { call: Call; initialRef?:Ref })
   const shown = selectedRun === 1 && second ? second : first;
   useEffect(() => {
     let active = true;
+    if(profiles){setIndex(profiles);return;}
     void call("runProfile")
       .then((value) => {
         if (active) setIndex(value);
@@ -735,7 +738,7 @@ export function RunsPanel({ call, initialRef }: { call: Call; initialRef?:Ref })
     return () => {
       active = false;
     };
-  }, [call]);
+  }, [call,profiles]);
   const load = async (slot: number, ref?: Ref) => {
     setFailure("");
     setLoading(true);
@@ -788,7 +791,7 @@ export function RunsPanel({ call, initialRef }: { call: Call; initialRef?:Ref })
   return (
     <div className="performance-page">
       <section className="performance-card">
-        <h1>作业耗时</h1>
+        <h1>{title??"作业耗时"}</h1>
         <details open={initialRef?undefined:true}><summary>选择与对照记录</summary><div className="run-selectors">
           {[first, second].map((v, i) => (
             <div key={i}>
@@ -873,6 +876,7 @@ export function RunsPanel({ call, initialRef }: { call: Call; initialRef?:Ref })
           )}
         </section>
       )}
+      {shown?.inference && <InferenceProfile key={JSON.stringify(shown.ref)} shown={shown} call={call} />}
       {shown && (
         <section className="performance-card">
           <div className="performance-head">

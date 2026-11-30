@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import { watch } from "node:fs";
 import { MachineStore } from "./core/machines";
 import { randomUUID } from "node:crypto";
+import { InferenceServices } from "./core/inferenceServices";
 import { createWorkspaceCommands, nativeRef } from "./workspaces";
 import { createEnvironmentView } from "./environmentView";
 import { createSidebar } from "./sidebar";
@@ -85,6 +86,7 @@ export async function activate(context: vscode.ExtensionContext) {
       });
     },
   });
+  core.inferenceServices = new InferenceServices(context.globalStorageUri.fsPath,core.endpoints);
   const machineStore = new MachineStore(context.globalStorageUri.fsPath);
   await machineStore.prepare();
   const globalEndpoints =
@@ -733,6 +735,14 @@ export async function activate(context: vscode.ExtensionContext) {
         }
       }),
     );
+  register("workspaceMap.inspectMachine",(id:string)=>{
+    const machine=core.monitor.machines().find(m=>m.endpoint===id);
+    if(machine)reports.open({view:"machine",machine:{endpoint:id,name:machine.name,kind:machine.kind,gpus:[],volumes:[]}});
+  });
+  register("workspaceMap.inspectService",async(id:string)=>{
+    const service=await core.inferenceServices!.resolve(id);
+    reports.open({view:"runs",ref:service.ref,profiles:service.files,title:service.name});
+  });
   register("workspaceMap.workloads", () => {
     pendingAction = "runs";
     open();

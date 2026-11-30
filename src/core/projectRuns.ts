@@ -194,6 +194,7 @@ export class ProjectRuns {
           endpoint: project.endpoint,
           kind: f.kind,
           label: f.label,
+          slot: f.slot,
           path: resolve(f.path),
         }));
         await this.workloads.importRecord(

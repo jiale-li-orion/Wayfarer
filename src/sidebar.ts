@@ -12,6 +12,7 @@ type Item = {
   command?: string;
   ref?: Ref;
   workspaceId?: string;
+  args?: string[];
   tooltip?: string;
 };
 
@@ -23,12 +24,15 @@ export function createSidebar(
 ): vscode.Disposable {
   const changes = new vscode.EventEmitter<Item | undefined>();
   const groups: Item[] = [
+    {id:"map",label:"目录地图",icon:"map",command:"workspaceMap.open"},
     {
       id: "workspaces",
       label: "收藏",
       icon: "root-folder",
       group: "workspaces",
     },
+    {id:"machines",label:"机器管理",icon:"server",group:"machines"},
+    {id:"inferenceServices",label:"推理服务观测",icon:"pulse",group:"inferenceServices"},
     {
       id: "advanced",
       label: "诊断与接入",
@@ -37,8 +41,6 @@ export function createSidebar(
     },
   ];
   const advanced = [
-    ["renameMachine", "重命名 SSH 机器", "edit"],
-    ["importSSH", "导入已有 SSH 配置", "remote"],
     ["bindWindow", "绑定此窗口", "plug", "此窗口的持久地图 ID · " + mapId],
     ["mcpConfig", "MCP 配置", "settings-gear"],
     [
@@ -61,6 +63,13 @@ export function createSidebar(
           description: w.locations[0]?.endpoint.name ?? w.uri,
           command: "workspaceMap.openWorkspace",
         }));
+      if (item.group === "machines") return [
+        ...core.monitor.machines().map(m=>({id:"inspect:"+m.id,label:m.name,icon:m.kind==="ssh"?"remote":"vm",command:"workspaceMap.inspectMachine",args:[m.endpoint]})),
+        ...[["addEndpoint","添加 SSH 机器","add"],["importSSH","导入 SSH 配置","folder-opened"],["renameMachine","重命名 SSH 机器","edit"]].map(([id,label,icon])=>({id,label,icon,command:"workspaceMap."+id}))
+      ];
+      if (item.group === "inferenceServices") return (await core.inferenceServices?.list()??[]).map(s=>({
+        id:"service:"+s.id,label:s.name,icon:"pulse",command:"workspaceMap.inspectService",args:[s.id]
+      }));
       if (item.group === "advanced") {
         const binding =
           item.group === "advanced"
@@ -88,7 +97,7 @@ export function createSidebar(
       const row = new vscode.TreeItem(
         item.label,
         item.group
-          ? ["advanced", "actions", "machines"].includes(item.group)
+          ? ["advanced", "actions", "machines","inferenceServices"].includes(item.group)
             ? vscode.TreeItemCollapsibleState.Collapsed
             : vscode.TreeItemCollapsibleState.Expanded
           : vscode.TreeItemCollapsibleState.None,
@@ -113,11 +122,11 @@ export function createSidebar(
         row.command = {
           command: item.ref ? "workspaceMap.openLocation" : item.command!,
           title: item.label,
-          arguments: item.workspaceId
+          arguments: item.args ?? (item.workspaceId
             ? [item.workspaceId]
             : item.ref
               ? [item.ref]
-              : [],
+              : []),
         };
       return row;
     },
@@ -155,13 +164,7 @@ export function createSidebar(
     visible: tree.visible,
   });
   syncWatch();
-  const showMap = () =>
-    void vscode.commands
-      .executeCommand("workspaceMap.open")
-      .then(undefined, () => {});
-  if (tree.visible) queueMicrotask(showMap);
   const visible = tree.onDidChangeVisibility(() => {
-    if (tree.visible) showMap();
     syncWatch();
     if (tree.visible && dirty) {
       dirty = false;
