@@ -8,6 +8,7 @@
 
 - [验证记录](../.wayfarer/verification.json) 使用 version 1。before 和 after 是有序路径。contracts 中的 id 在项目内稳定，关联 behavior、failure、oracle、source 和 evidence。源码与复现使用项目相对路径，line 可省略。
 - 证据 kind 分为 design、source、isolated、live，verdict 及 summary 记录结论与适用性，可引用 commit、source 或 jobId。
+- 契约可附 measurement，写明基线与候选配置、changedConditions、attribution 和 buckets。每个分桶记录两边的比例与样本数。
 - rounds 关联契约，记预算、发现、下一步或停止理由。counterexamples 保存最短复现引用。可并行推进多个契约，发现与运行事实按实际来源保留。
 - `.testing-skill.toml` 定义命令、时限与层级。执行预览显示实际项目根、端点和 argv。界面确认后，由 Wayfarer 的作业执行各步骤。配置、验证记录或提交版本在确认与运行之间变化时重新预览。取消与断线保留当前结果和回执，后续执行新建计划。
 - 测试文件审查列出相对 origin/main 分叉点的测试变动、当前工作区变动和生成目录候选。使用结果定位归属与重复行为。文件清理依据契约、历史和真实检出能力，并沿用项目的版本控制。

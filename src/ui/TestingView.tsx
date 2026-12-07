@@ -204,6 +204,9 @@ export function TestingView({ project, call }: { project: Ref; call: Call }) {
             <dd>{contract.contract.oracle}</dd>
           </dl>
           {source(contract.contract.source)}
+          {contract.contract.measurement && (
+            <Measurement data={contract.contract.measurement} />
+          )}
           <h3>证据</h3>
           {contract.contract.evidence.length === 0 && <p>尚待验证</p>}
           {contract.contract.evidence.map((e: any) => (
@@ -420,5 +423,54 @@ export function TestingView({ project, call }: { project: Ref; call: Call }) {
         </section>
       )}
     </article>
+  );
+}
+
+function Measurement({ data }: { data: any }) {
+  const percent = (value: number) =>
+    new Intl.NumberFormat(undefined, {
+      style: "percent",
+      maximumFractionDigits: 1,
+    }).format(value);
+  return (
+    <section>
+      <h3>评测对照</h3>
+      <p>基线 {data.baseline}</p>
+      <p>候选 {data.candidate}</p>
+      {data.changedConditions.length > 0 && (
+        <p>条件变化 · {data.changedConditions.join("、")}</p>
+      )}
+      <p>{data.attribution}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>分桶</th>
+            <th>基线</th>
+            <th>候选</th>
+            <th>变化</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.buckets.map((bucket: any) => (
+            <tr key={bucket.name}>
+              <th scope="row">{bucket.name}</th>
+              <td>
+                {percent(bucket.baselineRate)} · {bucket.baselineCount} 例
+              </td>
+              <td>
+                {percent(bucket.candidateRate)} · {bucket.candidateCount} 例
+              </td>
+              <td>
+                {bucket.candidateRate < bucket.baselineRate
+                  ? "下降"
+                  : bucket.candidateRate > bucket.baselineRate
+                    ? "上升"
+                    : "持平"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

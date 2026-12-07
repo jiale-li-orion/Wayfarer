@@ -23,6 +23,26 @@ test("verification resolves independent evidence and rejects invalid references 
     parseVerification(JSON.stringify(example)).rounds[1].contract,
     "original-receipt",
   );
+  example.contracts[0].measurement = {
+    baseline: "model A, prompt X",
+    candidate: "model B, prompt Y",
+    changedConditions: ["Answer Prompt"],
+    attribution: "模型与提示词共同变化，按可比条件重测",
+    buckets: [
+      {
+        name: "更新",
+        baselineRate: 0.8,
+        candidateRate: 0.6,
+        baselineCount: 20,
+        candidateCount: 20,
+      },
+    ],
+  };
+  assert.equal(
+    parseVerification(JSON.stringify(example)).contracts[0].measurement
+      ?.buckets[0].candidateRate,
+    0.6,
+  );
   example.contracts[0].evidence[0].source.path = "../outside.md";
   assert.throws(
     () => parseVerification(JSON.stringify(example)),

@@ -22,6 +22,19 @@ type Evidence = {
   source?: Source;
   jobId?: string;
 };
+type Measurement = {
+  baseline: string;
+  candidate: string;
+  changedConditions: string[];
+  attribution: string;
+  buckets: {
+    name: string;
+    baselineRate: number;
+    candidateRate: number;
+    baselineCount: number;
+    candidateCount: number;
+  }[];
+};
 type Contract = {
   id: string;
   behavior: string;
@@ -29,6 +42,7 @@ type Contract = {
   oracle: string;
   source: Source;
   evidence: Evidence[];
+  measurement?: Measurement;
 };
 type Verification = {
   version: 1;
@@ -112,6 +126,38 @@ function unique<T extends { id: string }>(items: T[]): T[] {
     throw Error("验证记录 ID 重复");
   return items;
 }
+function measurement(value: unknown): Measurement | undefined {
+  if (value === undefined) return undefined;
+  const item = object(value);
+  const rate = (v: unknown) => {
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1)
+      throw Error("评测比例应在 0 到 1 之间");
+    return v;
+  };
+  const count = (v: unknown) => {
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1)
+      throw Error("评测样本数应为正整数");
+    return v;
+  };
+  return {
+    baseline: text(item.baseline, "基线条件"),
+    candidate: text(item.candidate, "候选条件"),
+    changedConditions: rows(item.changedConditions, "条件变化", 20).map((v) =>
+      text(v, "条件变化"),
+    ),
+    attribution: text(item.attribution, "归因范围"),
+    buckets: rows(item.buckets, "评测分桶", 60).map((v) => {
+      const bucket = object(v);
+      return {
+        name: text(bucket.name, "分桶"),
+        baselineRate: rate(bucket.baselineRate),
+        candidateRate: rate(bucket.candidateRate),
+        baselineCount: count(bucket.baselineCount),
+        candidateCount: count(bucket.candidateCount),
+      };
+    }),
+  };
+}
 export function parseVerification(raw: string): Verification {
   const file = object(JSON.parse(raw));
   if (file.version !== 1) throw Error("架构验证记录需要 version: 1");
@@ -139,6 +185,7 @@ export function parseVerification(raw: string): Verification {
         failure: text(c.failure, "故障"),
         oracle: text(c.oracle, "独立判据"),
         source: source(c.source),
+        measurement: measurement(c.measurement),
         evidence,
       };
     }),
