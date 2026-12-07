@@ -21,3 +21,7 @@ PERFORMANCE.md
 docs/images/**
 **/__pycache__/**
 **/*.pyc
+
+skills/**
+.wayfarer/**
+.testing-skill.toml

@@ -7,7 +7,7 @@ import type { FileProvider } from "./filesystem/provider";
 import type { Ref } from "./shared/types";
 
 type ResourceOpen = {
-  view?: "machine" | "comparison" | "runs" | "job" | "model" | "workloads";
+  view?: "testing" | "machine" | "comparison" | "runs" | "job" | "model" | "workloads";
   jobId?: string;
   runId?: string;
   title?:string;
@@ -89,6 +89,9 @@ export function createResourceView(
       case "opsGroupSelect":
       case "linkInterfaces":
       case "modelAnalysis":
+      case "testingInspect":
+      case "testingPlan":
+      case "job":
       case "runProfile":
         result = await core.dispatch(m.method, m.args);
         break;
@@ -197,6 +200,29 @@ export function createResourceView(
           preview: true,
         });
         result = true;
+        break;
+      }
+      case "testingRun": {
+        if (!vscode.workspace.isTrusted) throw Error("请在受信任的 VS Code 工作区执行测试");
+        const plan = await core.dispatch("testingPlan", m.args);
+        if (plan.fingerprint!==m.args.fingerprint) throw Error("请重新预览已变更的测试计划");
+        const choice = await vscode.window.showWarningMessage(
+          "在 " + plan.ref.endpoint + " 执行 " + plan.tier + " 测试",
+          { modal:true, detail:[plan.ref.path,...plan.steps.map((step:any)=>
+            JSON.stringify(step.argv)+" · "+step.timeoutSeconds+" 秒")].join("\n") },
+          "运行此计划",
+        );
+        if (choice==="运行此计划")
+          result = await core.dispatch("testingRun", {...m.args, operationId:randomUUID()});
+        break;
+      }
+      case "testingSource": {
+        const ref = core.testing.ref(m.args.ref, m.args.source.path);
+        const doc = await vscode.workspace.openTextDocument(provider.uri(ref));
+        const line = Math.max(0,Math.min(doc.lineCount-1, Number(m.args.source.line || 1)-1));
+        const at = new vscode.Position(line, 0);
+        await vscode.window.showTextDocument(doc, { preview:true, selection:new vscode.Range(at,at) });
+        result=true;
         break;
       }
       case "openPerformanceFile": {

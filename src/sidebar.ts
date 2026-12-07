@@ -30,6 +30,7 @@ export function createSidebar(
       group: "workspaces",
     },
     {id:"machines",label:"机器管理",icon:"server",group:"machines"},
+    { id: "testing", label: "架构验证", icon: "beaker", command: "workspaceMap.testing" },
     {id:"inferenceServices",label:"推理服务观测",icon:"pulse",group:"inferenceServices"},
     {
       id: "advanced",
@@ -41,6 +42,7 @@ export function createSidebar(
   const advanced = [
     ["connectCodex", "接入 Codex", "plug"],
     ["connectDsh", "接入 dsh", "plug"],
+    ["installTestingSkill", "接入 Testing Skill", "book"],
     ["mcpConfig", "MCP 配置", "settings-gear"],
     [
       "logs",

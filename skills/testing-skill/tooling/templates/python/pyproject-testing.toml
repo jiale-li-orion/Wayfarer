@@ -1,0 +1,31 @@
+# Merge the relevant sections into the existing pyproject.toml.
+# Do not replace existing project configuration wholesale.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+markers = [
+  "unit: fast isolated tests",
+  "integration: tests across real component boundaries",
+  "e2e: end-to-end tests",
+  "property: property-based tests",
+  "slow: long-running tests",
+  "external: requires external services or credentials",
+]
+asyncio_mode = "auto"
+
+[tool.coverage.run]
+branch = true
+source = ["src"]
+parallel = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# Do not add fail_under until a meaningful baseline and scope are agreed.
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]

@@ -18,6 +18,7 @@ import { Bridge } from "./mcp/bridge";
 import {
   connectCodex,
   connectDsh,
+  installTestingSkill,
   dshProfiles,
 } from "./mcp/integrations";
 import { FileProvider } from "./filesystem/provider";
@@ -390,6 +391,9 @@ export async function activate(context: vscode.ExtensionContext) {
               m.args.ref,
             );
             break;
+          case "testingView":
+            result = await vscode.commands.executeCommand("workspaceMap.testing", m.args.ref);
+            break;
           case "environmentView":
             result = await vscode.commands.executeCommand(
               "workspaceMap.environment",
@@ -724,6 +728,26 @@ export async function activate(context: vscode.ExtensionContext) {
   register("workspaceMap.inspectService",async(id:string)=>{
     const service=await core.inferenceServices!.resolve(id);
     reports.open({view:"runs",ref:service.ref,profiles:service.files,title:service.name});
+  });
+  register("workspaceMap.testing", async (supplied?: Ref) => {
+    const registered = core.inspector.projects();
+    const native = (vscode.workspace.workspaceFolders ?? [])
+      .flatMap(folder => nativeRef(core, folder.uri) ?? []);
+    const choices = [...new Map([...registered, ...native].map(ref => [JSON.stringify([ref.endpoint, ref.path]), ref])).values()];
+    const chosen = supplied ?? (choices.length === 1 ? choices[0] :
+      (await vscode.window.showQuickPick(choices.map(ref => ({
+        label: ref.path, description: ref.endpoint, ref,
+      })), { placeHolder: "选择要评审的登记项目或工作区" }))?.ref);
+    if (chosen) reports.open({ view: "testing", title: "架构验证", ref: chosen });
+    else if (!choices.length) void vscode.window.showInformationMessage("从目录地图选择项目后打开「架构验证」。");
+  });
+  register("workspaceMap.installTestingSkill", async () => {
+    await bridge.start();
+    const target = await chooseConnection();
+    if (!target) return;
+    const status = await installTestingSkill(core, target.c.endpoint,
+      path.join(context.extensionPath, "dist", "skills", "testing-skill"));
+    void vscode.window.showInformationMessage(status);
   });
   register("workspaceMap.workloads", () => {
     pendingAction = "runs";

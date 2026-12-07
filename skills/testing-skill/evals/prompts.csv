@@ -1,0 +1,21 @@
+﻿id,should_trigger,prompt
+T01,true,请给这个异步 pending queue 补充可靠的回归测试，重点验证 retry budget、session isolation 和进程恢复。
+T02,true,这个 bug 偶尔出现。先定位复现条件，再写一个能在修复前失败的测试。
+T03,true,Review 这批 pytest。很多测试都只是 assert response is not None，判断它们有没有实际故障检出能力。
+T04,true,给 EventBus 写异步测试：一个 subscriber 抛异常时，其他 subscriber 应该怎样表现？先从现有契约确定预期。
+T05,true,数据库测试互相影响，跑全量时随机失败。请检查 fixture、连接生命周期和临时数据库隔离。
+T06,true,测试 SSE streaming 的高频 chunk、空 chunk、多流交错和 React state lost update。
+T07,true,为一个 RAG Agent 设计评测集，区分 retrieval failure、context construction failure 和 answer failure。
+T08,true,给这个 parser 用 Hypothesis 做 property-based testing，并设计 shrink 后可复现的反例。
+T09,true,当前 coverage 已经 95%，但我怀疑测试抓不住逻辑错误。请设计 mutation testing 和 fault injection 审查。
+T10,true,模型升级后总分上涨，但 temporal 和 knowledge-update 下降。审计 benchmark prompt、judge 和 pipeline confounders。
+T11,false,解释一下 pytest fixture 是什么，给我一个简单例子。
+T12,false,把这个模块重构得更清晰，不改变行为；这次不要新增或修改测试。
+T13,true,这是 Vite + TypeScript 项目，给我选 PBT、mutation、unit runner 和 E2E 工具，并生成可运行配置。
+T14,true,仓库有 OpenAPI schema。请用 schema-based 工具搜索 API 边界和状态序列问题，保留最小 reproducer。
+T15,true,我有一个 Agent，包含多轮工具调用、状态副作用和停止条件。请设计 Inspect AI task/solver/scorer 评测，不要只测最终文本。
+T16,true,对 Prompt 和 RAG 做回归与 red-team，要求 CI 能执行并保留失败样例。
+T17,true,服务压测要用 k6。先定义 workload、arrival rate、concurrency 和 SLO，再写脚本，不要直接打生产。
+T18,true,请检查当前仓库已经安装的测试工具，不要重复安装或擅自把 Jest 迁移到 Vitest。
+T19,true,请先生成测试命令计划并 dry-run，确认后再运行，不要自动执行 npm scripts 或外部服务调用。
+T20,false,解释一下 Mutation Testing 的原理，不需要修改仓库或安装工具。

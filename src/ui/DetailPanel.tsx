@@ -246,6 +246,9 @@ export function DetailPanel({
                   >
                     查看项目环境
                   </button>
+                  <button onClick={() => void rpc("testingView", {ref:target}).catch(e=>setFailure(String(e)))}>
+                    架构验证
+                  </button>
                 </section>
                 <section>
                   <h3>工具清单</h3>

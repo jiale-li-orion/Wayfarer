@@ -28,6 +28,7 @@ import { modelAnalysis } from "./modelAnalysis";
 import { AgentRecords } from "./agentRecords";
 import { ProjectRuns } from "./projectRuns";
 import { Workloads, type ObserveRuns } from "./workloads";
+import { Testing } from "./testing";
 import { RunProfiles } from "./runProfiles";
 import { OperationsStore } from "./operations";
 import { PeerTransfer } from "./peerTransfer";
@@ -48,6 +49,7 @@ export class Core extends EventEmitter {
   readonly agentRecords: AgentRecords;
   readonly projectRuns: ProjectRuns;
   readonly workloads: Workloads;
+  readonly testing: Testing;
   readonly runProfiles: RunProfiles;
   readonly operations: OperationsStore;
   readonly peer: PeerTransfer;
@@ -116,6 +118,7 @@ export class Core extends EventEmitter {
       (s) => profile.record("endpoint", { message: s }),
       options.trash,
     );
+    this.testing = new Testing(this.endpoints);
     this.monitor = new SystemMonitor(
       () => this.endpoints.configs(),
       path.join(path.dirname(helper), "monitor.py"),
@@ -212,6 +215,7 @@ export class Core extends EventEmitter {
         this.inspector.invalidate(c.job.input.endpoint);
       }
     });
+    this.jobs.register("testing", (context) => this.testing.run(context));
     this.jobs.register("search", (c) => this.scan(c, "search"));
     this.jobs.register("size", async (c) => {
       const result = await this.scan(c, "size");
@@ -353,6 +357,7 @@ export class Core extends EventEmitter {
     if (this.stage !== "running") throw Error("Map is closing");
     if (client && !this.clients.has(client))
       throw Error("Client connection released");
+    if (method === "testingRun" && actor !== "user") throw Error("请在架构验证界面确认后执行");
     if (
       a.operationId &&
       [
@@ -364,6 +369,7 @@ export class Core extends EventEmitter {
         "renamePath",
         "delete",
         "package",
+        "testingRun",
         "inventory",
         "search",
         "artifactExport",
@@ -404,6 +410,7 @@ export class Core extends EventEmitter {
         "renamePath",
         "delete",
         "package",
+        "testingRun",
         "inventory",
         "artifactExport",
         "storageScan",
@@ -454,6 +461,22 @@ export class Core extends EventEmitter {
         return (await this.jobs.receipt(a.operationId)) ?? null;
       case "jobCleanup":
         return this.jobs.cleanupTask(a.id);
+      case "testingInspect": {
+        const projects = this.inspector.projects();
+        const current = this.view.root;
+        const ref = a.ref ?? projects.find(p => current && refKey(p) === refKey(current)) ??
+          (projects.length === 1 ? projects[0] : undefined);
+        if (!ref) return { projects };
+        return this.testing.inspect(ref, a.view ?? "summary", a.id, a.offset);
+      }
+      case "testingPlan":
+        return this.testing.plan(a.ref, a.tier, a.contract, a.round);
+      case "testingRun": {
+        const plan = await this.testing.plan(a.ref, a.tier, a.contract, a.round);
+        if (plan.fingerprint !== a.fingerprint) throw Error("测试计划已变化，请重新预览");
+        const config = this.endpoints.get(plan.ref.endpoint).config;
+        return this.jobs.summary(submit("testing", plan, [alias(config, plan.ref.path)]));
+      }
       case "endpoints":
         return this.endpoints.configs();
       case "storageProbe":

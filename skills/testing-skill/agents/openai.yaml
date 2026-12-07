@@ -1,0 +1,6 @@
+interface:
+  display_name: "Testing Skill"
+  short_description: "Design tests that expose real faults, not just pass."
+  default_prompt: "Use $testing-skill to inspect the system, derive behavioral contracts, design high-signal tests, and verify that they catch meaningful faults."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,16 @@
+# Minimal Python test/tool stack. Install only the groups required by the repo.
+# uv add --dev pytest pytest-cov pytest-asyncio ruff
+# uv add --dev hypothesis mutmut
+# uv add --dev schemathesis pytest-xdist pytest-timeout pytest-randomly
+# uv add --dev mypy  # only if mypy is the selected type checker
+
+pytest
+pytest-cov
+pytest-asyncio
+ruff
+hypothesis
+mutmut
+schemathesis
+pytest-xdist
+pytest-timeout
+pytest-randomly

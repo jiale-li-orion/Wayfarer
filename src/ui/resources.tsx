@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { TestingView } from "./TestingView";
 import { MachineInspector } from "./MachineInspector";
 import { ModelAnalysis } from "./ModelAnalysis";
 import { RunsPanel, JobPerformance } from "./PerformanceViews";
@@ -65,6 +66,7 @@ function Report() {
     <main className="resources-root">
       {error && <p role="alert">{error}</p>}
       {request.view==="machine" && request.machine && <section className="performance-card"><h1>{request.machine.name}</h1><MachineInspector key={request.machine.endpoint} machine={request.machine} pick={{kind:"processes"}} call={rpc}/></section>}
+      {request.view === "testing" && <TestingView key={JSON.stringify(request.ref)} project={request.ref} call={rpc} />}
       {request.view === "model" && (
         <ModelAnalysis
           key={request.ref?.path}

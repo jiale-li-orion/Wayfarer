@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "title": "共享 Agent 宿主与操作回执",
+  "before": ["MCP 连接", "固定地图或窗口", "窗口退出后等待原宿主"],
+  "after": ["MCP 连接", "共享在线宿主", "重新路由读取", "保留原写入回执"],
+  "contracts": [
+    {
+      "id": "shared-read",
+      "behavior": "宿主退出后，在线窗口能继续读取端点列表。",
+      "failure": "客户端仍等待已退出宿主。",
+      "oracle": "关闭首个隔离 relay，两条已连接的 MCP 会话都应从下一宿主读到对应响应。",
+      "source": {
+        "path": "helpers/mcp.py",
+        "line": 129,
+        "label": "共享宿主选择"
+      },
+      "evidence": [
+        {
+          "id": "design-shared",
+          "kind": "design",
+          "verdict": "设计已核对",
+          "summary": "目录地图面板之外的扩展宿主负责 MCP relay。",
+          "commit": "4b8788c",
+          "source": {
+            "path": "ARCHITECTURE.md"
+          }
+        },
+        {
+          "id": "replay",
+          "kind": "isolated",
+          "verdict": "历史回归",
+          "summary": "两条 stdio 客户端初始同宿主，先后关闭并重新打开宿主后继续读端点。",
+          "commit": "4b8788c",
+          "source": {
+            "path": "tests/test_shared_host.py",
+            "line": 43
+          }
+        }
+      ]
+    },
+    {
+      "id": "original-receipt",
+      "behavior": "接单响应丢失后，写操作保留原回执；切换宿主不自动重发。",
+      "failure": "新宿主收到重复提交，可能重复写入。",
+      "oracle": "分别检查新宿主收到的命令、原作业 journal 中的 operationId、临时目录的实际文件结果。",
+      "source": {
+        "path": "helpers/mcp.py",
+        "line": 298,
+        "label": "响应丢失分支"
+      },
+      "evidence": [
+        {
+          "id": "forwarding",
+          "kind": "isolated",
+          "verdict": "历史回归",
+          "summary": "测试 relay 可以证明客户端未向新宿主重发，也能核对返回的 operationId。",
+          "commit": "4b8788c",
+          "source": {
+            "path": "tests/test_shared_host.py",
+            "line": 52
+          }
+        },
+        {
+          "id": "state",
+          "kind": "isolated",
+          "verdict": "历史回归",
+          "summary": "真实作业存储与临时目录覆盖同 operationId 并发提交及重启回读。",
+          "commit": "4b8788c",
+          "source": {
+            "path": "tests/resume.test.ts",
+            "line": 71
+          }
+        }
+      ]
+    }
+  ],
+  "rounds": [
+    {
+      "id": "read",
+      "contract": "shared-read",
+      "budget": "两客户端和三个本地 relay",
+      "finding": "已有隔离回归覆盖共享读取、宿主切换以及最后一个宿主退出。",
+      "next": "检查断连期间已经受理的写操作。"
+    },
+    {
+      "id": "lost-ack",
+      "contract": "original-receipt",
+      "budget": "一条丢失回复用例，一组同 operationId 对照",
+      "finding": "转发与持久化结果来自不同测试。任何自动恢复写操作的设计调整都需要一起重新审查。",
+      "next": "现有证据足够评审保留原回执的方案；若未来加入自动写入重试，优先验证两次真实副作用能被判据区分。"
+    }
+  ],
+  "counterexamples": [
+    {
+      "id": "closed-host",
+      "contract": "shared-read",
+      "summary": "固定配置旧地图 ID 时，剩余在线窗口无法接续原请求。",
+      "reproduce": {
+        "path": "tests/test_shared_host.py",
+        "line": 43
+      }
+    }
+  ]
+}

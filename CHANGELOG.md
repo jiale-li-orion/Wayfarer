@@ -1,5 +1,9 @@
 # Changes
 
+## 0.17.0
+
+项目架构验证支持契约、独立证据、测试文件审查和确认执行。VSIX 随附适配 Wayfarer 的 Testing Skill。
+
 ## 0.16.0
 
 Codex 与 dsh 默认共享在线 VS Code 宿主，窗口退出后自动接续。删除侧边栏的窗口绑定步骤。

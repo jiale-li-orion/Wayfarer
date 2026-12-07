@@ -6,3 +6,10 @@ artifacts/
 
 __pycache__/
 *.py[cod]
+
+# Generated verification artifacts
+.testing-skill/reports/
+/reports/mutation/
+/test-results/
+/playwright-report/
+/.stryker-tmp/
