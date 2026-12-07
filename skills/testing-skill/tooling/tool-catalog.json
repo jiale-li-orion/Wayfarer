@@ -1,0 +1,247 @@
+{
+  "python": [
+    {
+      "name": "pytest",
+      "kind": "python_module",
+      "module": "pytest",
+      "package": "pytest",
+      "role": "test runner",
+      "when": "All Python projects with tests",
+      "commands": [
+        "python -m pytest -q"
+      ]
+    },
+    {
+      "name": "pytest-cov",
+      "kind": "python_module",
+      "module": "pytest_cov",
+      "package": "pytest-cov",
+      "role": "coverage measurement",
+      "when": "Use as diagnostic; never treat coverage as correctness",
+      "commands": [
+        "python -m pytest --cov=src --cov-report=term-missing"
+      ]
+    },
+    {
+      "name": "Hypothesis",
+      "kind": "python_module",
+      "module": "hypothesis",
+      "package": "hypothesis",
+      "role": "property-based input generation and shrinking",
+      "when": "A contract can be expressed as an invariant or relation",
+      "commands": [
+        "python -m pytest -q -m property"
+      ]
+    },
+    {
+      "name": "mutmut",
+      "kind": "python_module",
+      "module": "mutmut",
+      "package": "mutmut",
+      "role": "mutation testing",
+      "when": "Audit whether assertions detect meaningful code changes",
+      "commands": [
+        "mutmut run",
+        "mutmut browse"
+      ]
+    },
+    {
+      "name": "Schemathesis",
+      "kind": "python_module",
+      "module": "schemathesis",
+      "package": "schemathesis",
+      "role": "OpenAPI/GraphQL property-based API testing",
+      "when": "A service exposes OpenAPI or GraphQL schema",
+      "commands": [
+        "st run http://localhost:8000/openapi.json --base-url=http://localhost:8000"
+      ]
+    },
+    {
+      "name": "Ruff",
+      "kind": "python_module",
+      "module": "ruff",
+      "package": "ruff",
+      "role": "Python lint and format",
+      "when": "Python code quality checks",
+      "commands": [
+        "ruff check .",
+        "ruff format --check ."
+      ]
+    },
+    {
+      "name": "mypy",
+      "kind": "python_module",
+      "module": "mypy",
+      "package": "mypy",
+      "role": "static type checking",
+      "when": "Project uses or wants mypy; prefer existing Pyright if already adopted",
+      "commands": [
+        "mypy src"
+      ]
+    },
+    {
+      "name": "pytest-asyncio",
+      "kind": "python_module",
+      "module": "pytest_asyncio",
+      "package": "pytest-asyncio",
+      "role": "async test integration",
+      "when": "Async Python code",
+      "commands": [
+        "python -m pytest -m async"
+      ]
+    },
+    {
+      "name": "pytest-xdist",
+      "kind": "python_module",
+      "module": "xdist",
+      "package": "pytest-xdist",
+      "role": "parallel test execution",
+      "when": "Only after test isolation and order independence are established",
+      "commands": [
+        "python -m pytest -n auto"
+      ]
+    },
+    {
+      "name": "pytest-timeout",
+      "kind": "python_module",
+      "module": "pytest_timeout",
+      "package": "pytest-timeout",
+      "role": "test hang guard",
+      "when": "Potentially hanging integration or concurrency tests",
+      "commands": [
+        "python -m pytest --timeout=30"
+      ]
+    },
+    {
+      "name": "pytest-randomly",
+      "kind": "python_module",
+      "module": "pytest_randomly",
+      "package": "pytest-randomly",
+      "role": "order-dependence discovery",
+      "when": "Search for shared state and order-dependent tests",
+      "commands": [
+        "python -m pytest --randomly-seed=1234"
+      ]
+    },
+    {
+      "name": "Atheris",
+      "kind": "python_module",
+      "module": "atheris",
+      "package": "atheris",
+      "role": "coverage-guided Python fuzzing",
+      "when": "Parser, decoder, binary format or native-extension fuzz targets",
+      "commands": [
+        "python -m atheris_target"
+      ]
+    }
+  ],
+  "typescript": [
+    {
+      "name": "Vitest",
+      "kind": "node_package",
+      "package": "vitest",
+      "role": "unit/component test runner",
+      "when": "Vite / modern TypeScript projects; preserve Jest if already established",
+      "commands": [
+        "pnpm exec vitest run"
+      ]
+    },
+    {
+      "name": "fast-check",
+      "kind": "node_package",
+      "package": "fast-check",
+      "role": "property-based testing and shrinking",
+      "when": "TypeScript/JavaScript invariants and generated inputs",
+      "commands": [
+        "pnpm exec vitest run"
+      ]
+    },
+    {
+      "name": "StrykerJS",
+      "kind": "node_package",
+      "package": "@stryker-mutator/core",
+      "role": "mutation testing",
+      "when": "Audit assertion fault sensitivity; Vitest runner requires Stryker v7+",
+      "commands": [
+        "pnpm exec stryker run"
+      ]
+    },
+    {
+      "name": "Stryker Vitest Runner",
+      "kind": "node_package",
+      "package": "@stryker-mutator/vitest-runner",
+      "role": "connect StrykerJS to Vitest",
+      "when": "StrykerJS mutation testing on Vitest projects",
+      "commands": [
+        "pnpm exec stryker run"
+      ]
+    },
+    {
+      "name": "Playwright Test",
+      "kind": "node_package",
+      "package": "@playwright/test",
+      "role": "browser E2E and browser automation",
+      "when": "Critical user journeys, browser state, cross-browser behavior",
+      "commands": [
+        "pnpm exec playwright test"
+      ]
+    },
+    {
+      "name": "TypeScript compiler",
+      "kind": "node_package",
+      "package": "typescript",
+      "role": "type checking",
+      "when": "TypeScript projects; Vitest transpilation alone does not type-check tests",
+      "commands": [
+        "pnpm exec tsc --noEmit"
+      ]
+    },
+    {
+      "name": "ESLint",
+      "kind": "node_package",
+      "package": "eslint",
+      "role": "static analysis and lint",
+      "when": "JavaScript/TypeScript linting",
+      "commands": [
+        "pnpm exec eslint ."
+      ]
+    }
+  ],
+  "llm_agent": [
+    {
+      "name": "Promptfoo",
+      "kind": "node_package",
+      "package": "promptfoo",
+      "role": "prompt/model/RAG eval and red-team",
+      "when": "Prompt regressions, provider comparisons, LLM app assertions and security probes",
+      "commands": [
+        "pnpm exec promptfoo eval",
+        "pnpm exec promptfoo redteam run"
+      ]
+    },
+    {
+      "name": "Inspect AI",
+      "kind": "python_module",
+      "module": "inspect_ai",
+      "package": "inspect-ai",
+      "role": "task/agent/tool-use evaluation",
+      "when": "Multi-step agents, tool trajectories, custom solvers/scorers and repeatable eval tasks",
+      "commands": [
+        "inspect eval evals/agent_task.py"
+      ]
+    }
+  ],
+  "performance": [
+    {
+      "name": "k6",
+      "kind": "binary",
+      "binary": "k6",
+      "package": "k6",
+      "role": "HTTP/WebSocket/gRPC load and performance testing",
+      "when": "Workload, SLO and environment are explicitly defined",
+      "commands": [
+        "k6 run tooling/templates/k6/smoke.js"
+      ]
+    }
+  ]
+}

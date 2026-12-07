@@ -1,0 +1,21 @@
+{
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "vitest": "add a compatible version",
+    "@vitest/coverage-v8": "match the installed Vitest version",
+    "fast-check": "latest compatible stable",
+    "@stryker-mutator/core": "7 or newer for the Vitest runner",
+    "@stryker-mutator/vitest-runner": "match Stryker major",
+    "@playwright/test": "latest compatible stable",
+    "typescript": "existing project version",
+    "eslint": "existing project version"
+  }
+}

@@ -111,3 +111,7 @@ npm run package       # artifacts/workspace-map.vsix
 [架构与数据流](ARCHITECTURE.md) · [性能实测](PERFORMANCE.md) · [实机验收范围](docs/ACCEPTANCE.md) · [构建发布](docs/RELEASE.md) · [MCP 工具定义](helpers/tools.json) · [许可证](LICENSE)
 
 
+
+## 架构验证
+
+从项目详情或侧栏打开「架构验证」，查看契约与证据、测试文件变动和命令预览。[Testing Skill 和 Architecture Thinking 的协作方式](docs/TESTING_WORKFLOW.md)

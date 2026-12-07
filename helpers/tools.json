@@ -1579,6 +1579,98 @@
     "annotations":{"readOnlyHint":true,"destructiveHint":false}
   },
   {
+    "name": "map_testingInspect",
+    "description": "Read a Wayfarer project's architectural verification summary, one contract and its evidence, or the test-file changes audit. Use next for paging. Omit ref to discover the selected or registered project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "endpoint",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "view": {
+          "enum": [
+            "summary",
+            "contract",
+            "audit"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "map_testingPlan",
+    "description": "Preview configured test argv, target, commit, timeouts, and the linked contract or round. Execution is confirmed by the user from Wayfarer's architecture verification view.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "endpoint",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "tier": {
+          "enum": [
+            "smoke",
+            "pr",
+            "extended"
+          ]
+        },
+        "contract": {
+          "type": "string"
+        },
+        "round": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "tier"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "map_runProfile",
     "description": "Read a v1 run or its inference request page (view=requests). Response next is the next offset. Omit ref to list reports.",
     "inputSchema": {

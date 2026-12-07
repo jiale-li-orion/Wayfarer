@@ -1,0 +1,59 @@
+# Copy to repository root as .testing-skill.toml.
+# Every command is an argv array: no shell interpolation or implicit script execution.
+# Review paths, markers, startup commands, and external services before using.
+
+[commands.lint]
+cmd = ["uv", "run", "ruff", "check", "."]
+
+[commands.typecheck]
+cmd = ["uv", "run", "mypy", "src"]
+timeout_seconds = 600
+
+[commands.unit]
+cmd = ["uv", "run", "pytest", "-q", "-m", "not integration and not e2e"]
+timeout_seconds = 900
+
+[commands.integration]
+cmd = ["uv", "run", "pytest", "-q", "-m", "integration"]
+timeout_seconds = 1800
+
+[commands.coverage]
+cmd = ["uv", "run", "pytest", "--cov=src", "--cov-report=term-missing", "--cov-report=xml"]
+timeout_seconds = 1800
+
+[commands.mutation]
+cmd = ["uv", "run", "mutmut", "run"]
+timeout_seconds = 3600
+
+# Only configure API testing after the application is running in a controlled test environment.
+[commands.api]
+cmd = ["uv", "run", "schemathesis", "run", "http://127.0.0.1:8000/openapi.json", "--base-url=http://127.0.0.1:8000"]
+timeout_seconds = 1800
+
+# Browser E2E requires a project-specific webServer lifecycle and test data.
+[commands.e2e]
+cmd = ["pnpm", "exec", "playwright", "test"]
+timeout_seconds = 1800
+
+# LLM evals can call paid APIs. Use a small, deterministic smoke set in PRs.
+[commands.llm_eval]
+cmd = ["pnpm", "exec", "promptfoo", "eval", "-c", "promptfooconfig.yaml"]
+timeout_seconds = 1800
+
+[commands.agent_eval]
+cmd = ["uv", "run", "inspect", "eval", "evals/agent_task.py"]
+timeout_seconds = 3600
+
+# Performance tests belong in controlled nightly/pre-release environments, not every PR.
+[commands.performance]
+cmd = ["k6", "run", "tooling/templates/k6/smoke.js"]
+timeout_seconds = 3600
+
+[tiers.smoke]
+steps = ["lint", "unit"]
+
+[tiers.pr]
+steps = ["lint", "typecheck", "unit", "integration", "coverage"]
+
+[tiers.extended]
+steps = ["lint", "typecheck", "unit", "integration", "coverage", "mutation", "api", "e2e", "llm_eval", "agent_eval", "performance"]

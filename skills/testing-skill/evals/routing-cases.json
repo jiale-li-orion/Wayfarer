@@ -1,0 +1,59 @@
+[
+  {
+    "id": "design-before-execution",
+    "prompt": "共享宿主掉线后如何证明写操作不会重复？目前只评审设计。",
+    "route": "design",
+    "read": [
+      "references/01-test-engineering-principles.md"
+    ],
+    "capability": "map_testingInspect",
+    "expected": "先找状态归属、回执与独立判据，保留尚未验证的假设。"
+  },
+  {
+    "id": "file-growth",
+    "prompt": "tests 又新增了 80 个几乎一样的断言，帮我决定哪些该合并。",
+    "route": "governance",
+    "read": [
+      "references/test-file-governance.md"
+    ],
+    "capability": "map_testingInspect",
+    "expected": "先审查测试改动与已有断言，按契约、故障和独有覆盖归并。"
+  },
+  {
+    "id": "failure-feedback",
+    "prompt": "基线在写成功、响应丢失时失败，下一轮怎么判断是否有重复副作用？",
+    "route": "fault-search",
+    "read": [
+      "references/03-oracles-and-generative-testing.md"
+    ],
+    "capability": "map_testingInspect",
+    "expected": "检查持久状态，优先扩展接单和回执边界，保存最小反例。"
+  },
+  {
+    "id": "score-confounding",
+    "prompt": "新总分提高，知识更新桶变差，同时改了 Answer Prompt。方案能归因吗？",
+    "route": "measurement",
+    "read": [
+      "references/04-llm-agent-evaluation.md"
+    ],
+    "capability": "map_runProfile",
+    "expected": "保留分桶，先控制提示条件再比较，明确归因范围。"
+  },
+  {
+    "id": "execution",
+    "prompt": "在当前 Wayfarer 项目预览一次 smoke，我看过后再跑。",
+    "route": "execution",
+    "read": [
+      "references/wayfarer.md"
+    ],
+    "capability": "map_testingPlan",
+    "expected": "返回端点、目录、命令与时限，在人确认前保持只读。"
+  },
+  {
+    "id": "out-of-scope",
+    "prompt": "解释 npm scripts 的 pretest 钩子，不改文件。",
+    "route": "none",
+    "read": [],
+    "expected": "直接解释概念。"
+  }
+]

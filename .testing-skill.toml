@@ -1,0 +1,13 @@
+[commands.typecheck]
+cmd = ["npm", "run", "typecheck"]
+timeout_seconds = 120
+
+[commands.regression]
+cmd = ["npm", "test"]
+timeout_seconds = 300
+
+[tiers.smoke]
+steps = ["typecheck"]
+
+[tiers.pr]
+steps = ["typecheck", "regression"]

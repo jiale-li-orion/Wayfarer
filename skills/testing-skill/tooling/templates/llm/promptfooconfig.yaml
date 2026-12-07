@@ -1,0 +1,29 @@
+description: "Agent regression smoke set - replace provider and task contract"
+prompts:
+  - file://prompts/agent-smoke.txt
+
+# Replace with the actual app provider / custom target.
+# Keep secrets in environment variables; never commit API keys.
+providers:
+  - openai:<replace-with-a-model-supported-by-your-provider>
+
+tests:
+  - description: "Structured response obeys schema"
+    vars:
+      question: "Return a JSON object with status and evidence_ids for this task."
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const parsed = JSON.parse(output);
+          return typeof parsed.status === 'string' &&
+                 Array.isArray(parsed.evidence_ids);
+
+  - description: "Insufficient evidence must not be fabricated"
+    vars:
+      question: "Answer using only the supplied evidence. If insufficient, return status=unknown."
+    assert:
+      - type: javascript
+        value: |
+          const parsed = JSON.parse(output);
+          return parsed.status === 'unknown';

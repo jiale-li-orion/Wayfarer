@@ -23,6 +23,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - if: runner.os == 'Linux'
+        run: python3 scripts/validate-testing-skill.py
+      - if: runner.os == 'Linux'
         run: npm test
       - if: runner.os == 'Windows'
         run: npm run test:portable

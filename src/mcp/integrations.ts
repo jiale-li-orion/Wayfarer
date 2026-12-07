@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { parseDocument, isSeq } from "yaml";
 import type { Core } from "../core/core";
@@ -231,4 +233,26 @@ export async function connectDsh(
     done(core.jobs.get(job.id));
   });
   return { profile, plugin: own };
+}
+
+export async function installTestingSkill(core: Core, endpoint: string, directory: string) {
+  const files: Record<string, string> = {};
+  async function collect(current: string, prefix = "") {
+    for (const entry of await fs.readdir(current, {withFileTypes:true})) {
+      const relative = prefix + entry.name;
+      const child = path.join(current, entry.name);
+      if (entry.isDirectory()) await collect(child, relative + "/");
+      else if (entry.isFile()) files[relative] = (await fs.readFile(child)).toString("base64");
+    }
+  }
+  await collect(directory);
+  const payload = gzipSync(JSON.stringify(files)).toString("base64");
+  const script = await fs.readFile(path.join(directory, "../../helpers/install_testing_skill.py"), "utf8");
+  const e = core.endpoints.get(endpoint);
+  const info = await e.call("info");
+  const output = await execute(e, [e.config.python ?? "python3","-c",script,payload], info.home);
+  const result = JSON.parse(output);
+  return result.architecture
+    ? "Testing Skill 已就绪，检测到 Architecture Thinking · " + result.target
+    : "Testing Skill 已就绪。此环境尚未检测到 Architecture Thinking · " + result.target;
 }

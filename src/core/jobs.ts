@@ -522,6 +522,8 @@ export class Jobs extends EventEmitter {
     const j = this.get(id);
     if (j.kind === "package" && action === "pause")
       throw Error("包管理器支持取消；管理器执行状态会保留。");
+    if (j.kind === "testing" && action !== "cancel")
+      throw Error("测试支持取消，重新执行需提交新计划");
     if (action === "resume") {
       if (!["paused", "failed"].includes(j.state))
         throw Error("Task is not resumable");
