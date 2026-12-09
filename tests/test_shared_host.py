@@ -13,6 +13,7 @@ HELPERS = Path(__file__).resolve().parents[1] / 'helpers'
 # Queue a real client before returning from the accept thread startup.
 # Its callback must be ordered after the host readiness frame.
 QUEUE_CLIENT_ON_START = """
+import json
 import runpy
 import socket
 import sys
@@ -38,9 +39,10 @@ start = threading.Thread.start
 def start_with_client(thread):
     if getattr(thread._target, '__name__', '') != 'accept':
         return start(thread)
-    relay_socket = Path.home() / '.local/share/workspace-map/sessions/three.sock'
+    record = Path.home() / '.local/share/workspace-map/sessions/three.json'
+    relay_socket = json.loads(record.read_text())['socket']
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.connect(str(relay_socket))
+        client.connect(relay_socket)
         start(thread)
         if not opened.wait(3):
             raise RuntimeError('Queued client never reached the relay')
