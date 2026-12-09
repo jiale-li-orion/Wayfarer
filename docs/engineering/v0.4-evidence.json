@@ -3,7 +3,7 @@
   "baseline": "ab05049be680d28d77eb6060c65490f6674ff34a",
   "design": {
     "path": "docs/engineering/01-v0.4-design.md",
-    "commit": "ff44584f8aa68253bde22d783e247c5911879583"
+    "commit": "f5eff6ffa11679948302309b80ad8439a26f9d24"
   },
   "beforeProfile": {
     "path": "testing/reports/v0.4/transfer-before.cpuprofile.gz",
