@@ -890,3 +890,89 @@ test("shared MCP clients fail over together without replaying a mutation", async
   const {execFileSync}=await import("node:child_process");
   execFileSync("python3", ["tests/test_shared_host.py"], {timeout:20000});
 });
+
+test("process loss after publishing file recovers only the recorded destination", { timeout: 30000 }, async () => {
+  for (const change of ["none", "replace", "edit"] as const) {
+    const f = await fixture();
+    const name = path.basename(f.input.sources[0].path);
+    const destination = path.join(f.target, name);
+    const content = Buffer.alloc(5 * 1048576, 73);
+    const expectedHash = createHash("sha256").update(content).digest("hex");
+    let core: Core | undefined;
+    let child: ReturnType<typeof spawn> | undefined;
+    let childDone: Promise<unknown> | undefined;
+    try {
+      await fs.writeFile(f.input.sources[0].path, content);
+      const code = `
+        const { Core } = require("./src/core/core.ts");
+        const { Profiler } = require("./src/core/log.ts");
+        (async () => {
+          const [source, target, storage, args] = process.argv.slice(1);
+          const core = new Core(storage, "helpers/endpoint.py", new Profiler(() => {}));
+          await core.init([
+            { id: "source", kind: "local", name: "source", root: source },
+            { id: "target", kind: "local", name: "target", root: target },
+          ]);
+          const endpoint = core.endpoints.get("target");
+          const call = endpoint.call.bind(endpoint);
+          endpoint.call = async (method, args) => {
+            const result = await call(method, args);
+            if (method === "rename" && args.path.endsWith(".partial")) {
+              process.stdout.write("published " + result + "\\n");
+              await new Promise(() => {});
+            }
+            return result;
+          };
+          await core.dispatch("transfer", JSON.parse(args));
+          process.stdin.resume();
+        })().catch((error) => { console.error(error); process.exitCode = 1; });
+      `;
+      const input = { ...f.input, operationId: "crash-at-publication" };
+      child = spawn(process.execPath,
+        ["--import", "tsx", "-e", code, f.source, f.target, f.storage, JSON.stringify(input)],
+        { stdio: ["pipe", "pipe", "pipe"] });
+      childDone = new Promise((resolve) => child!.once("close", resolve));
+      let output = "", errors = "";
+      child.stdout!.on("data", (chunk) => { output += chunk; });
+      child.stderr!.on("data", (chunk) => { errors += chunk; });
+      await until(() => output.includes("published true") || child!.exitCode !== null, Boolean);
+      assert.match(output, /published true/, errors);
+      assert.deepEqual(await fs.readdir(f.target), [name]);
+      assert.equal(createHash("sha256").update(await fs.readFile(destination)).digest("hex"), expectedHash);
+      const sourceBefore = await fs.readFile(f.input.sources[0].path);
+      assert.deepEqual(sourceBefore, content);
+      child.kill("SIGKILL");
+      await childDone;
+
+      if (change === "replace") {
+        const replacement = path.join(f.target, "replacement.bin");
+        await fs.writeFile(replacement, content);
+        await fs.rename(replacement, destination);
+      }
+      if (change === "edit") await fs.writeFile(destination, Buffer.alloc(content.length, 74));
+
+      core = await f.open();
+      const receipt = await core.dispatch("operation", { operationId: input.operationId });
+      const retry = await core.dispatch("transfer", input);
+      assert.equal(retry.id, receipt.id);
+      const result = await done(core, receipt.id);
+      assert.equal(result.state, change === "none" ? "completed" : "failed", result.error);
+      if (change === "none") await assert.rejects(fs.stat(f.input.sources[0].path), { code: "ENOENT" });
+      else {
+        assert.match(result.error ?? "", /Destination changed/);
+        assert.deepEqual(await fs.readFile(f.input.sources[0].path), content);
+      }
+      assert.deepEqual(await fs.readdir(f.target), [name]);
+      const writtenHash = createHash("sha256").update(await fs.readFile(destination)).digest("hex");
+      assert.equal(writtenHash, change === "edit"
+        ? createHash("sha256").update(Buffer.alloc(content.length, 74)).digest("hex")
+        : expectedHash);
+      assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+    } finally {
+      if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      if (childDone) await childDone;
+      if (core) await core.dispose();
+      await f.dispose();
+    }
+  }
+});

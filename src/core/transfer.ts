@@ -25,6 +25,7 @@ type FileProgress = {
   committed?: boolean;
   removed?: boolean;
   digest?: string;
+  publishIdentity?: string;
   peer?: boolean;
 };
 async function maybe(e: Endpoint, p: string) {
@@ -508,8 +509,14 @@ export class Transfers {
     }
     if (changed(f.source, s))
       throw Error("Source changed; source and partial retained: " + p);
+    let partial = f.committed ? undefined : await maybe(dst, f.partial);
+    if (!f.committed && !partial && f.publishIdentity) {
+      // The filesystem can publish the target before the rename reply arrives.
+      await this.verifyCommitted(dst, f, f.publishIdentity);
+      f.committed = true;
+      await save();
+    }
     if (!f.committed) {
-      let partial = await maybe(dst, f.partial);
       if (!partial && f.offset === 0) {
         await dst.call("write", {
           path: f.partial,
@@ -633,8 +640,11 @@ export class Transfers {
         mode: s.mode,
         mtime: s.mtime,
       });
-      await dst.call("rename", { path: f.partial, dest: out, overwrite });
       f.digest = before;
+      f.publishIdentity = partial.identity;
+      await save();
+      ctx.check();
+      await dst.call("rename", { path: f.partial, dest: out, overwrite });
       f.committed = true;
       await save();
     }
@@ -647,9 +657,9 @@ export class Transfers {
     }
     ctx.progress({ files: ctx.job.files + 1 });
   }
-  private async verifyCommitted(endpoint: Endpoint, f: FileProgress) {
+  private async verifyCommitted(endpoint: Endpoint, f: FileProgress, identity?: string) {
     const target = await endpoint.call<Entry>("stat", { path: f.dest });
-    if (target.kind !== f.source.kind)
+    if (target.kind !== f.source.kind || (identity && target.identity !== identity))
       throw Error("Destination changed; source retained");
     if (f.source.kind === "symlink") {
       if (target.target !== f.source.target)
