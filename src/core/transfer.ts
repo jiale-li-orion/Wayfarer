@@ -625,7 +625,8 @@ export class Transfers {
         f.offset += bytes;
         route.relayBytes += bytes;
         ctx.progress({ bytes: ctx.job.bytes + bytes, progress: p });
-        await save();
+        // The last block and the verified publication can share a checkpoint.
+        if (f.offset < s.size) await save();
       }
       ctx.check();
       const [before, after, targetHash] = await timing.measure("verify", () => Promise.all([
