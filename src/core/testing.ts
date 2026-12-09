@@ -530,6 +530,7 @@ export class Testing {
       ctx.check();
       ctx.log("运行 " + step.id + " · " + JSON.stringify(step.argv));
       const start = performance.now();
+      const deadline = start + step.timeoutSeconds * 1000;
       const cwd = step.cwd
         ? await endpoint.call<string>("realpath", {
             path: api.resolve(root, step.cwd),
@@ -558,6 +559,10 @@ export class Testing {
         await ctx.save();
         for (;;) {
           ctx.check();
+          if (performance.now() >= deadline) {
+            status = "timeout";
+            break;
+          }
           const reading = await endpoint.call<{
             code: number | null;
             output: string;
@@ -565,16 +570,18 @@ export class Testing {
           }>("execPoll", { id });
           if (reading.output) ctx.log(reading.output);
           if (reading.truncated) ctx.log("输出超出进程缓冲，已截断");
-          if (reading.code !== null) {
-            exitCode = reading.code;
-            status = exitCode === 0 ? "passed" : "failed";
-            break;
-          }
-          if (performance.now() - start >= step.timeoutSeconds * 1000) {
+          exitCode = reading.code;
+          ctx.check();
+          const remaining = deadline - performance.now();
+          if (remaining <= 0) {
             status = "timeout";
             break;
           }
-          await new Promise((resolve) => setTimeout(resolve, 200));
+          if (exitCode !== null) {
+            status = exitCode === 0 ? "passed" : "failed";
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, Math.min(200, remaining)));
         }
       } finally {
         if (exitCode === null) {
