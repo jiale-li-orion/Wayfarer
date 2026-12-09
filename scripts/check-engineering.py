@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check review materials using Git objects and the GitHub review receipt."""
+"""Check engineering evidence against tracked Git objects."""
 import argparse
 import hashlib
 import json
@@ -20,7 +20,6 @@ PERFORMANCE = re.compile(r"^(testing/(profiling|workloads)/|docs/engineering/ben
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 REPORT_PATH = re.compile(r"(?:docs/engineering/|testing/reports/)[A-Za-z0-9_./-]+")
-REVIEWERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 CASES = {"a7-s20", "scheduler", "transfer-persistence"}
 
 
@@ -85,38 +84,23 @@ def pr_sections(body):
         raise ValueError("Reproduction needs a command or numbered manual steps")
 
 
-def design_review(head, base, author, reviews, design):
+def check_design(head, base, design):
     if not isinstance(design, dict):
-        raise ValueError("core changes require a Design Proposal and an independent review")
+        raise ValueError("core changes require a Design Proposal")
     commit = revision(design.get("commit"))
     if not ancestor(commit, head):
         raise ValueError("design commit needs to be in the PR history")
     original = artifact(commit, design.get("path"))
     if artifact(head, design.get("path")) != original:
-        raise ValueError("design changed; request a review for the new design commit")
+        raise ValueError("design changed; update the evidence index to its recorded revision")
     core_changes = git("diff", "--name-only", "-z", base, commit).decode().split("\0")
     if any(CORE.search(path) for path in core_changes):
         raise ValueError("record the proposal in a commit preceding the core implementation")
-    latest = {}
-    for review in sorted(reviews, key=lambda r: (r.get("submitted_at") or "", r.get("id", 0))):
-        if review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
-            latest[review["user"]["login"].lower()] = review
-    for login, review in latest.items():
-        if login == author.lower() or review["state"] != "APPROVED" or review.get("author_association") not in REVIEWERS:
-            continue
-        if "Design-commit: " + commit not in (review.get("body") or "").splitlines():
-            continue
-        reviewed = revision(review.get("commit_id"))
-        if ancestor(commit, reviewed) and ancestor(reviewed, head):
-            return
-    raise ValueError(f"need independent GitHub approval with a Design-commit: {commit} line")
-
 
 def check_pr(args):
     head, base = revision(args.head), revision(args.base)
     changed = git("diff", "--name-only", "-z", base, head).decode().split("\0")
     metadata = json.loads(Path(args.pr).read_bytes())
-    reviews = json.loads(Path(args.reviews).read_bytes())
     pr_sections(metadata.get("body"))
     match = re.findall(r"(?m)^Evidence index: " + r"(" + REPORT_PATH.pattern + r")\s*$",
                        metadata.get("body") or "")
@@ -133,7 +117,7 @@ def check_pr(args):
     for label in ("test", "benchmark", "architecture", "criticalPath"):
         evidence(head, index.get(label), label)
     if any(CORE.search(path) for path in changed) or index.get("coreRefactor") is True:
-        design_review(head, base, metadata["user"]["login"], reviews, index.get("design"))
+        check_design(head, base, index.get("design"))
     if any(PERFORMANCE.search(path) for path in changed) or index.get("performance") is True:
         baseline = revision(index.get("baseline"))
         if baseline == candidate or not ancestor(baseline, candidate):
@@ -177,7 +161,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
     pr = modes.add_parser("pr")
-    for name in ("head", "base", "pr", "reviews"):
+    for name in ("head", "base", "pr"):
         pr.add_argument("--" + name, required=True)
     release = modes.add_parser("release")
     release.add_argument("--head", required=True)

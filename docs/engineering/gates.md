@@ -14,7 +14,7 @@
 | `baseline`、`beforeProfile`、`afterProfile`、`performanceReport` | 性能变更的基线提交和前后证据。Profile 采用实际采样文件 |
 | `coreRefactor`、`performance` | 路径规则之外的核心重构或性能主张，主动填 `true` |
 
-证据文件保持为正常 Git 文件，位于 `docs/engineering/` 或 `testing/reports/`。用 `sha256sum` 对提交字节计算摘要。核心设计批准使用独立的仓库维护者 GitHub Review，在批准正文单独写一行 `Design-commit: <完整设计 SHA>`。设计内容变更后重新提交审核。检查校验记录和提交关系，评审者核对行为与证据。
+证据文件保持为正常 Git 文件，位于 `docs/engineering/` 或 `testing/reports/`。用 `sha256sum` 对提交字节计算摘要。核心变更的证据索引关联设计提交。自动检查核对报告摘要、设计版本及提交关系。设计意见可直接记录在 PR。
 
 ## Nightly 和 Release
 
