@@ -49,9 +49,15 @@
 
 ## 三类实证的代码归属
 
-- **A7/S20** 位于公司 inference-service。A7 在 Node binding 的 `algorithms/a7-fusion/src/a7_fusion/deployment.py` 和 Actor 的 `runtime.py` 两处请求 `configuration(..., verify_contents=True)`。这是重复内容验证的源码线索。S20 在 Node 的 `runtime/node/s20_binding.py` 有逐文件校验，Actor 走 native、vLLM 等不同加载分支；各次读取的对象和次数待分支实测。另有 `runtime/releases/local.py` 的 `LocalCatalog.get()` 在实际调用时重新执行 `signature()` 和 `code_version()`，后者遍历代码与算法目录。它与模型权重校验是两个开销来源。
+- **A7/S20** 位于公司 inference-service。A7 在 Node binding 的 `algorithms/a7-fusion/src/a7_fusion/deployment.py` 和 Actor 的 `runtime.py` 两处请求 `configuration(..., verify_contents=True)`。这是重复内容验证的源码线索。S20 在 Node 的 `runtime/node/s20_binding.py:67` 有逐文件校验。Actor 已有 `algorithms/s20/src/s20/resident_assets.py:135` 的 `fs-verity` 复用与内容重读两条分支，`verify_release()` 也合并了同一次扫验中重叠的读取。生产文件系统的实配、Node 到 Actor 的重复读取，以及 native/vLLM/dflash 各分支的读取次数仍待实测。另有 `runtime/releases/local.py` 的 `LocalCatalog.get()` 在实际调用时重新执行 `signature()` 和 `code_version()`，后者遍历代码与算法目录。它与模型权重校验是两个开销来源。
 - **调度** 的 Wayfarer 入口是 `src/core/jobs.ts`。目前有 per-kind 活跃并发上限与路径互斥、持久收据、重启流程。静态追踪仍然看到 `pump` 遍历活跃记录、跳过冲突任务的方式，无法凭此判断容量曲线、公平性或单端点关停行为。Inference Actor Runtime 属于 inference-service，保留各自运行时所有权。
 - **传输与持久化** 位于 `src/core/transfer.ts`、Jobs journal 和 Native/SSH 适配器。现有 resume/transport 回归覆盖确认丢失、同操作重入、重连、源变化、临时文件清理及提交确认边界。P99、内存与 IO 在故障混合负载下还需要基准。
+
+### 补充复验：A7/S20 现有判据
+
+使用 inference-service 固定提交 `c4734f4` 的干净临时副本运行 `python3 -m unittest -v tests.runtime.test_a7_model_binding tests.runtime.test_s20_model_binding tests.runtime.test_s20_asset_reuse`，**30/30 通过**。首次受沙箱回环 socket 限制，允许测试夹具绑定本机随机端口后通过。使用真实临时文件和假 Actor，覆盖清单成员匹配、权重内容变化、同大小同 mtime 替换、读取途中修改、release 变化与旧证明、证明缺失时重新读取。已有 `assetBytesHashedAtLoad`、`hashed_files`、`hashed_bytes`、`verity_reused_files`，后续可作跨层计数依据。
+
+内核摘要在该测试中由 fixture 替代。该证据只验证可复用的程序契约，真实 GPU 加载、生产盘的 fs-verity 实配与启动或热请求性能都尚待核验。复验结果与原始日志见本轮验收的 `evidence/artifact-binding-baseline.log`。
 
 审计通过条件是基线可重建、用户改动可保留、所有未验证假设显式可查。v0.4 设计批准与后续实证见 [01-v0.4-design.md](01-v0.4-design.md)。
 
