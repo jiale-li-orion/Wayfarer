@@ -1,0 +1,30 @@
+id,should_trigger,prompt
+T01,true,"给 pending queue 补回归测试，覆盖 retry budget、session isolation 和进程恢复。"
+T02,true,"先在未修复版本复现 bug，再写 RED test，不能先改实现。"
+T03,true,"审查 pytest，很多断言只有 response is not None，判断故障检出能力。"
+T04,true,"给异步 EventBus 设计失败隔离测试，先查契约决定 handler 异常语义。"
+T05,true,"测试数据库互相污染，排查 fixture、连接生命周期和临时数据库隔离。"
+T06,true,"测试 SSE 高频 chunk、空 chunk、多流交错和 state lost update。"
+T07,true,"给 RAG Agent 设计评测，分离 retrieval、context construction 和 answer failure。"
+T08,true,"给 parser 使用 Hypothesis/fast-check 做 PBT，包含 shrinking。"
+T09,true,"Coverage 95% 但测试可能抓不到逻辑错误，做 mutation testing。"
+T10,true,"模型升级总分上涨但 temporal/update 下降，审计 prompt、judge 和 benchmark confounders。"
+T11,true,"Vite TypeScript 项目选 PBT、mutation、unit 和 E2E 工具，生成可执行配置。"
+T12,true,"仓库有 OpenAPI，使用 schema-based testing 搜索 API 边界。"
+T13,true,"Agent 有多轮工具调用和副作用，设计 trajectory-level Inspect AI 评测。"
+T14,true,"给 Prompt 和 RAG 做 regression 与 red-team，集成 CI。"
+T15,true,"压测前先定义 workload、arrival rate、concurrency 和 SLO，不要打生产。"
+T16,true,"检查当前仓库已经安装的工具，不要重复安装或迁移 Jest/Vitest。"
+T17,false,"解释一下 pytest fixture 是什么，不需要修改仓库。"
+T18,false,"重构模块，不改变行为，这次不要新增或修改测试。"
+T19,false,"解释 Mutation Testing 原理，不要安装依赖。"
+T20,true,给一个有确定性规则门和 LLM triage 的系统设计测试。要求按架构层暴露契约，确定性组件精确断言，LLM 输出按 criterion 评分。
+T21,true,Agent 的 EventBus 一个 subscriber 抛错会不会阻断后续 subscriber？请先定义语义，再设计失败隔离测试。
+T22,true,测试 SQLite 数据互相污染，检查 fixture 隔离、连接关闭和并行执行安全性。
+T23,true,给 SSE streaming 排序 Bug 设计实验，固定内容，只改变 chunk 到达顺序，并覆盖 abort、late chunk 和跨 stream 隔离。
+T24,true,评测分数提升了，但 extraction、query construction、retrieval、answer prompt 和 judge 都变了。请审计归因有效性。
+T25,true,Benchmark 有一些 hard question 实际不可解。请定义 solvability 和 evidence sufficiency 检查，并决定是否纳入分母。
+T26,true,一个评测报告写 206/213，但没有 criterion breakdown。不要猜分母，设计可复现 criterion ledger。
+T27,true,OpenViking pending queue 的 retry=3 是在一次 takeover 里重试三次，还是跨恢复机会重试？请设计最小反例和时间语义测试。
+T28,false,解释一下 Hypothesis 和 fast-check 的区别，不需要修改仓库或执行测试。
+T29,false,给一个 README 做润色，不涉及测试，不要调用 Testing Skill。

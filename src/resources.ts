@@ -209,7 +209,7 @@ export function createResourceView(
         const choice = await vscode.window.showWarningMessage(
           "在 " + plan.ref.endpoint + " 执行 " + plan.tier + " 测试",
           { modal:true, detail:[plan.ref.path,...plan.steps.map((step:any)=>
-            JSON.stringify(step.argv)+" · "+step.timeoutSeconds+" 秒")].join("\n") },
+            (step.cwd ? step.cwd+" · " : "")+JSON.stringify(step.argv)+" · "+step.timeoutSeconds+" 秒")].join("\n") },
           "运行此计划",
         );
         if (choice==="运行此计划")

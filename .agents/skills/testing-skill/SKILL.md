@@ -1,6 +1,6 @@
 ---
 name: testing-skill
-description: 在 Wayfarer 中评审架构可测性、追查软件故障、审查薄弱或重复测试、设计独立 Oracle 与审查 Agent 或模型评测。适用于需要决定验证什么、依据是什么、下一轮查哪里的工程任务。
+description: 在 Wayfarer 中评审架构可测性、追查软件故障、盘点已安装的测试工具、审查薄弱或重复测试、设计独立 Oracle 与审查 Agent 或模型评测。适用于需要决定验证什么、依据是什么、下一轮查哪里的工程任务。
 ---
 
 # Testing Skill
@@ -13,7 +13,9 @@ description: 在 Wayfarer 中评审架构可测性、追查软件故障、审查
 - **故障复现和下一轮搜索**：从能区分两个解释的最小实验开始。读 [Oracle 和搜索](references/03-oracles-and-generative-testing.md)，涉及并发、数据库或真实进程时加读 [实现与隔离](references/02-test-design-and-implementation.md)。
 - **测试审查、删减与合并**：先读 [测试文件治理](references/test-file-governance.md)。要证明判据能检出故障时加读 [审查门槛](references/06-review-gates.md)。
 - **模型、Agent 或评测链**：读 [分层评估](references/04-llm-agent-evaluation.md)。涉及性能基线、波动或发布判断时再读 [性能和 CI](references/09-ci-performance-production.md)。
-- **端点执行、查作业或保存证据**：读 [Wayfarer 接入](references/wayfarer.md)。只有缺少可用方法时查 [工具适配](references/10-tooling-integration.md)。
+- **测试工具盘点、端点执行、查作业或保存证据**：读 [Wayfarer 接入](references/wayfarer.md)。只有缺少可用方法时查 [工具适配](references/10-tooling-integration.md)。
+
+专项工作按边界读取：[容量与负载](references/13-capacity-load.md)、[可靠性恢复](references/14-reliability-recovery.md)、[性能 Profile](references/15-performance-engineering.md)、[并发与故障](references/16-concurrency-fault-injection.md)、[Workload 与报告](references/17-workload-benchmark.md)。
 
 沿一个主路线推进，到了具体疑问再打开相关资料。需要同类案例、原始思想或可编辑模板时，使用 [案例](references/05-casebook.md)、[来源](references/08-source-map.md) 或 [模板](references/07-templates.md)。
 

@@ -25,3 +25,8 @@ docs/images/**
 skills/**
 .wayfarer/**
 .testing-skill.toml
+
+.agents/**
+testing/**
+engineering/**
+stryker.pressure.config.mjs

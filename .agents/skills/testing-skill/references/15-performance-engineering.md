@@ -32,4 +32,4 @@ inference-service 的 A7 在 Node binding 和 Actor Runtime 两处调用完整�
 
 ## 验收
 
-提交基线/候选 Profile、原始样本、复现 argv、端点、数据量、变更与回滚、正确性回归。表格报告 CPU self/inclusive、调用次数、IO wait、分配/peak RSS、锁等待、queue wait、P50/P95/P99、吞吐及采集开销。提交之前逐项核对同条件、来源及归因。在 [性能评审](../../../engineering/standards/performance-review.md) 记录通过或待补的证据。
+提交基线/候选 Profile、原始样本、复现 argv、端点、数据量、变更与回滚、正确性回归。表格报告 CPU self/inclusive、调用次数、IO wait、分配/peak RSS、锁等待、queue wait、P50/P95/P99、吞吐及采集开销。提交之前逐项核对同条件、来源及归因。在 项目的 `engineering/standards/performance-review.md` 记录通过或待补的证据。

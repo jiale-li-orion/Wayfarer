@@ -65,7 +65,12 @@ type Verification = {
     reproduce: Source;
   }[];
 };
-type Step = { id: string; argv: string[]; timeoutSeconds: number };
+type Step = {
+  id: string;
+  argv: string[];
+  timeoutSeconds: number;
+  cwd?: string;
+};
 type Plan = {
   ref: Ref;
   tier: string;
@@ -73,6 +78,7 @@ type Plan = {
   dirty?: boolean;
   steps: Step[];
   fingerprint: string;
+  configSha256: string;
   contract?: string;
   round?: string;
 };
@@ -249,7 +255,11 @@ export function parseTestingPlan(raw: string, tier: string): Step[] {
         timeoutSeconds < 1
       )
         throw Error("测试命令或超时无效 · " + key);
-      return { id: key, argv, timeoutSeconds };
+      const cwd =
+        spec.cwd == null || spec.cwd === "."
+          ? undefined
+          : projectPath(spec.cwd);
+      return { id: key, argv, timeoutSeconds, ...(cwd ? { cwd } : {}) };
     },
   );
   if (!steps.length) throw Error("该层级没有测试命令");
@@ -483,7 +493,16 @@ export class Testing {
     const fingerprint = digest(
       JSON.stringify([ref, tier, contract, round, raw, record, version]),
     );
-    return { ref, tier, contract, round, steps, fingerprint, ...version };
+    return {
+      ref,
+      tier,
+      contract,
+      round,
+      steps,
+      fingerprint,
+      configSha256: digest(raw),
+      ...version,
+    };
   }
   async run(ctx: JobContext) {
     const input = ctx.job.input as Plan;
@@ -495,7 +514,8 @@ export class Testing {
     );
     if (plan.fingerprint !== input.fingerprint)
       throw Error("预览后的配置、版本或验证记录已变更");
-    const { endpoint, root } = this.project(plan.ref);
+    const { endpoint, root, api } = this.project(plan.ref);
+    const realRoot = await endpoint.call<string>("realpath", { path: root });
     const result = {
       plan,
       steps: [] as {
@@ -510,14 +530,26 @@ export class Testing {
       ctx.check();
       ctx.log("运行 " + step.id + " · " + JSON.stringify(step.argv));
       const start = performance.now();
-      const resolved = await endpoint.call<string | null>("which", {
-        name: step.argv[0],
-      });
+      const cwd = step.cwd
+        ? await endpoint.call<string>("realpath", {
+            path: api.resolve(root, step.cwd),
+          })
+        : realRoot;
+      const relative = api.relative(realRoot, cwd);
+      if (
+        relative === ".." ||
+        relative.startsWith(".." + api.sep) ||
+        api.isAbsolute(relative)
+      )
+        throw Error("测试目录指向项目外 · " + step.id);
+      const resolved = /[\\/]/.test(step.argv[0])
+        ? api.resolve(cwd, step.argv[0])
+        : await endpoint.call<string | null>("which", { name: step.argv[0] });
       ctx.check();
       const argv = resolved ? [resolved, ...step.argv.slice(1)] : step.argv;
       const { id, pid } = await endpoint.call<{ id: string; pid: number }>(
         "execStart",
-        { argv, cwd: root },
+        { argv, cwd },
       );
       ctx.job.checkpoint.process = { id, pid };
       let status = "interrupted",

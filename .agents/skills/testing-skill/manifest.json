@@ -1,6 +1,6 @@
 {
   "name": "testing-skill",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "language": "zh-CN",
   "purpose": "Executable, repository-aware testing skill with tool discovery, reviewed command orchestration, and modern testing adapters",
   "created": "2026-12-07",
@@ -20,6 +20,11 @@
     "references/08-source-map.md",
     "references/09-ci-performance-production.md",
     "references/10-tooling-integration.md",
+    "references/13-capacity-load.md",
+    "references/14-reliability-recovery.md",
+    "references/15-performance-engineering.md",
+    "references/16-concurrency-fault-injection.md",
+    "references/17-workload-benchmark.md",
     "references/test-file-governance.md",
     "references/wayfarer.md",
     "tooling/README.md",
@@ -39,7 +44,7 @@
     "tooling/tool-catalog.json"
   ],
   "validation": {
-    "eval_prompt_count": 20,
+    "eval_prompt_count": 29,
     "codex_behavioral_evals_executed": false,
     "wayfarer_route_cases": 6
   }
