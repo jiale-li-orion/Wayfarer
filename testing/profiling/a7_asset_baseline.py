@@ -93,9 +93,13 @@ def verify(inference, config_path, profiler, *, fixture_asset=None):
         os.utime(fixture_asset, ns=(asset_stat.st_atime_ns, asset_stat.st_mtime_ns))
         # Legacy catalog gates identify the configured version from paths and metadata.
         # Actual weight contents are independently verified at admission and actor load.
-        controls["same_size_and_mtime_catalog_retains_version"] = (
-            catalog.get("benchmark-a7")["configurationVersion"] == original_version
-        )
+        try:
+            observed = catalog.get("benchmark-a7")["configurationVersion"]
+        except ValueError as error:
+            if str(error) != "RUNTIME_CONFIGURATION_CHANGED":
+                raise
+            observed = None
+        controls["same_size_and_mtime_catalog_retains_version"] = observed == original_version
         for label, check in (
             ("node", lambda: bind_profile(release, profile, {ROLE: str(root)})),
             ("actor", lambda: configuration(config_path, verify_contents=True)),
