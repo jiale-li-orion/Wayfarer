@@ -1,0 +1,10 @@
+{
+  "seed": 2292,
+  "arrival": "burst",
+  "clients": 4,
+  "transferConcurrency": 2,
+  "requests": 24,
+  "bytes": 65536,
+  "deadlineMs": 12000,
+  "maxRssBytes": 536870912
+}
