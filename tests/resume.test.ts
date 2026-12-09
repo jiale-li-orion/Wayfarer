@@ -12,6 +12,7 @@ import { Jobs } from "../src/core/jobs";
 import { Profiler } from "../src/core/log";
 import { TransportLost } from "../src/core/lifecycle";
 import { Bridge } from "../src/mcp/bridge";
+import { Barrier } from "../testing/fault-injection/scheduler";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(
   read: () => Promise<T> | T,
@@ -1065,6 +1066,147 @@ test("a torn publication checkpoint survives ENOSPC and resumes after restart", 
     assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
   } finally {
     t.mock.restoreAll();
+    await core.dispose();
+    await f.dispose();
+  }
+});
+
+test("a delayed recovery probe respects a manual pause", { timeout: 10000 }, async () => {
+  const f = await fixture();
+  const core = await f.open();
+  const probe = new Barrier();
+  let watchdog: NodeJS.Timeout | undefined;
+  let automaticResumes = 0;
+  const target = core.endpoints.get("target");
+  const call = target.call.bind(target);
+  target.call = async (method, args) => {
+    const result = await call(method, args);
+    if (method === "info") await probe.wait();
+    return result;
+  };
+  const control = core.jobs.control.bind(core.jobs);
+  core.jobs.control = (id, action) => {
+    if (action === "resume") automaticResumes++;
+    return control(id, action);
+  };
+  try {
+    const source = core.endpoints.get("source");
+    const read = source.readInto!.bind(source);
+    let interrupted = false;
+    source.readInto = async (...args) => {
+      if (!interrupted) {
+        interrupted = true;
+        throw new TransportLost("fixture network loss");
+      }
+      return read(...args);
+    };
+    const input = f.input.sources[0].path;
+    const dest = path.join(f.target, path.basename(input));
+    await fs.writeFile(input, Buffer.alloc(1024, 42));
+    const job = await core.dispatch("transfer", f.input);
+    await Promise.race([
+      probe.arrived,
+      new Promise<never>((_, reject) => {
+        watchdog = setTimeout(() => reject(Error("Recovery probe did not reach the barrier")), 5000);
+      }),
+    ]);
+    assert.equal(core.jobs.get(job.id).pauseReason, "network");
+    await core.dispatch("jobControl", { id: job.id, action: "pause" });
+    probe.release();
+    // Drain the fulfilled probe's continuation before inspecting the state.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(automaticResumes, 0, "a stale probe must not resume a manually paused transfer");
+    assert.equal(core.jobs.get(job.id).state, "paused");
+    assert.equal(core.jobs.get(job.id).pauseReason, "user");
+    await assert.rejects(fs.stat(dest), { code: "ENOENT" });
+    assert.ok((await fs.stat(input)).isFile());
+    assert.equal((await core.dispatch("diagnostics", {})).lifecycle.recoveryWaiters, 0);
+
+    const finished = new Promise<string>((resolve) => {
+      const onChange = (changed: { id: string; state: string }) => {
+        if (changed.id !== job.id || !["completed", "failed"].includes(changed.state)) return;
+        core.jobs.off("change", onChange);
+        resolve(changed.state);
+      };
+      core.jobs.on("change", onChange);
+    });
+    await core.dispatch("jobControl", { id: job.id, action: "resume" });
+    assert.equal(await finished, "completed");
+    assert.equal(automaticResumes, 1);
+    assert.deepEqual(await fs.readFile(dest), Buffer.alloc(1024, 42));
+    await assert.rejects(fs.stat(input), { code: "ENOENT" });
+    assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+  } finally {
+    clearTimeout(watchdog);
+    probe.release();
+    await core.dispose();
+    await f.dispose();
+  }
+});
+
+test("failed recovery probes back off and cancellation clears the retry timer", { timeout: 8000 }, async (t) => {
+  const f = await fixture();
+  const core = await f.open();
+  try {
+    await fs.writeFile(f.input.sources[0].path, Buffer.alloc(1024, 19));
+    core.endpoints.get("source").readInto = async () => {
+      throw new TransportLost("fixture network loss");
+    };
+    const target = core.endpoints.get("target");
+    const call = target.call.bind(target);
+    let probeCount = 0;
+    target.call = async (method, args) => {
+      if (method === "info") {
+        probeCount++;
+        throw new TransportLost("fixture unreachable");
+      }
+      return call(method, args);
+    };
+
+    const waitForState = (state: string) => new Promise<void>((resolve) => {
+      const changed = (job: { state: string }) => {
+        if (job.state !== state) return;
+        core.jobs.off("change", changed);
+        resolve();
+      };
+      core.jobs.on("change", changed);
+    });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const paused = waitForState("paused");
+    const job = await core.dispatch("transfer", f.input);
+    await paused;
+    const advance = async (ms: number) => {
+      t.mock.timers.tick(ms);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    };
+    await advance(999);
+    assert.equal(probeCount, 0);
+    await advance(1);
+    assert.equal(probeCount, 1);
+    await advance(1999);
+    assert.equal(probeCount, 1);
+    await advance(1);
+    assert.equal(probeCount, 2);
+    let expectedProbes = 2;
+    for (const delay of [4000, 8000, 16000, 30000, 30000]) {
+      await advance(delay - 1);
+      assert.equal(probeCount, expectedProbes);
+      await advance(1);
+      assert.equal(probeCount, ++expectedProbes);
+    }
+    assert.equal((await core.dispatch("diagnostics", {})).lifecycle.recoveryWaiters, 1);
+
+    const cancelled = waitForState("cancelled");
+    await core.dispatch("jobControl", { id: job.id, action: "cancel" });
+    await cancelled;
+    await advance(30000);
+    assert.equal(probeCount, expectedProbes);
+    assert.equal((await core.dispatch("diagnostics", {})).lifecycle.recoveryWaiters, 0);
+    assert.equal((await fs.stat(f.input.sources[0].path)).size, 1024);
+    assert.deepEqual(await fs.readdir(f.target), []);
+    assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+  } finally {
+    t.mock.timers.reset();
     await core.dispose();
     await f.dispose();
   }

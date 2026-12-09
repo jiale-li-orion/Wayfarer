@@ -67,26 +67,30 @@ export class Core extends EventEmitter {
   private recover(id: string, delay = 1000) {
     if (this.closing || this.recovery.has(id)) return;
     const timer = setTimeout(async () => {
-      this.recovery.delete(id);
       const job = this.jobs.records.get(id);
-      if (
-        this.closing ||
-        job?.state !== "paused" ||
-        job.pauseReason !== "network"
-      )
-        return;
-      const refs = [...job.input.sources, job.input.target];
+      const ownsRecovery = () =>
+        !this.closing &&
+        this.recovery.get(id) === timer &&
+        this.jobs.records.get(id) === job &&
+        job?.state === "paused" &&
+        job.pauseReason === "network";
+      let retry = false;
       try {
+        if (!job || !ownsRecovery()) return;
+        const refs = [...job.input.sources, job.input.target];
         for (const endpoint of new Set<string>(
           refs.map((r: Ref) => r.endpoint),
         )) {
-          if (!this.endpoints.enabled(endpoint)) return;
+          if (!ownsRecovery() || !this.endpoints.enabled(endpoint)) return;
           await this.endpoints.get(endpoint).call("info");
         }
-        this.jobs.control(id, "resume");
+        if (ownsRecovery()) this.jobs.control(id, "resume");
       } catch {
-        this.recover(id, Math.min(delay * 2, 30000));
+        retry = ownsRecovery();
+      } finally {
+        if (this.recovery.get(id) === timer) this.recovery.delete(id);
       }
+      if (retry) this.recover(id, Math.min(delay * 2, 30000));
     }, delay);
     timer.unref();
     this.recovery.set(id, timer);
@@ -226,6 +230,11 @@ export class Core extends EventEmitter {
     });
     this.jobs.register("mutation", (c) => this.mutate(c));
     this.jobs.on("change", (j) => {
+      const recovery = this.recovery.get(j.id);
+      if (recovery && (j.state !== "paused" || j.pauseReason !== "network")) {
+        clearTimeout(recovery);
+        this.recovery.delete(j.id);
+      }
       if (!["running", "queued"].includes(j.state))
         for (const [key, id] of this.inventories)
           if (id === j.id) this.inventories.delete(key);
