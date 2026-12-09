@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { getEventListeners } from "node:events";
 import { RemoteEndpoint } from "../src/adapters/remote";
 
 test("transfer channel shares a task lease, remains independent of browsing and exits after last release", async () => {
@@ -82,6 +83,61 @@ test("transfer channel shares a task lease, remains independent of browsing and 
   } finally {
     e.dispose();
     process.env.PATH = oldPath;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an expired RPC frees its waiter while late replies and siblings use the same connection", { timeout: 8000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "workspace-map-rpc-deadline-"));
+  const helper = path.join(root, "fixture.py");
+  await fs.writeFile(helper, `
+import json, os, sys
+
+held = {}
+def reply(id, result):
+    print(json.dumps({"id": id, "result": result}), flush=True)
+
+for line in sys.stdin:
+    req = json.loads(line)
+    id, method = req["id"], req["method"]
+    if method == "hold":
+        held[req["args"]["key"]] = id
+    elif method == "release":
+        key = req["args"]["key"]
+        reply(held.pop(key), key)
+        reply(id, {"pid": os.getpid()})
+    else:
+        reply(id, {"pid": os.getpid(), "held": list(held)})
+`);
+  const endpoint = new RemoteEndpoint(
+    { id: "fixture", kind: "local", name: "Deadline fixture", root },
+    helper,
+  );
+  const controller = new AbortController();
+  const expired = new DOMException("fixture RPC deadline", "TimeoutError");
+  try {
+    const stalled = endpoint.call("hold", { key: "expired" }, controller.signal).catch((e) => e);
+    const sibling = endpoint.call("hold", { key: "sibling" }).catch((e) => e);
+    const before = await endpoint.call("info");
+    assert.deepEqual(before.held, ["expired", "sibling"]);
+    assert.equal(endpoint.transportStats().pending, 2);
+    controller.abort(expired);
+    assert.equal(endpoint.transportStats().pending, 1, "the expired request must leave the pending map");
+    assert.equal(await stalled, expired);
+    const count = endpoint.transportStats().calls;
+    await assert.rejects(endpoint.call("hold", { key: "unsent" }, controller.signal), (e) => e === expired);
+    assert.equal(endpoint.transportStats().calls, count);
+
+    assert.equal((await endpoint.call("release", { key: "expired" })).pid, before.pid);
+    assert.equal(endpoint.transportStats().pending, 1);
+    assert.equal((await endpoint.call("release", { key: "sibling" })).pid, before.pid);
+    assert.equal(await sibling, "sibling");
+    assert.equal(endpoint.transportStats().pending, 0);
+    const successful = new AbortController();
+    assert.equal((await endpoint.call("info", {}, successful.signal)).pid, before.pid);
+    assert.equal(getEventListeners(successful.signal, "abort").length, 0);
+  } finally {
+    await endpoint.dispose();
     await fs.rm(root, { recursive: true, force: true });
   }
 });

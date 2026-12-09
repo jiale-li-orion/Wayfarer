@@ -1155,12 +1155,22 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
     const target = core.endpoints.get("target");
     const call = target.call.bind(target);
     let probeCount = 0;
-    target.call = async (method, args) => {
+    let expired = false;
+    target.call = async (method, args, signal) => {
       if (method === "info") {
         probeCount++;
+        if (probeCount === 1) {
+          assert.ok(signal instanceof AbortSignal);
+          await new Promise<never>((_, reject) => {
+            signal.addEventListener("abort", () => {
+              expired = true;
+              reject(signal.reason);
+            }, { once: true });
+          });
+        }
         throw new TransportLost("fixture unreachable");
       }
-      return call(method, args);
+      return call(method, args, signal);
     };
 
     const waitForState = (state: string) => new Promise<void>((resolve) => {
@@ -1172,6 +1182,11 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
       core.jobs.on("change", changed);
     });
     t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(AbortSignal, "timeout", (ms: number) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("fixture RPC deadline", "TimeoutError")), ms).unref();
+      return controller.signal;
+    });
     const paused = waitForState("paused");
     const job = await core.dispatch("transfer", f.input);
     await paused;
@@ -1183,6 +1198,12 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
     assert.equal(probeCount, 0);
     await advance(1);
     assert.equal(probeCount, 1);
+    await advance(9999);
+    assert.equal(expired, false);
+    assert.equal(probeCount, 1);
+    await advance(1);
+    assert.equal(expired, true);
+    assert.equal(core.jobs.get(job.id).pauseReason, "network");
     await advance(1999);
     assert.equal(probeCount, 1);
     await advance(1);
@@ -1236,8 +1257,9 @@ test("recovering transfers share an endpoint probe without blocking a healthy ro
     const call = target.call.bind(target);
     let targetProbes = 0;
     let endpointReady = false;
-    target.call = async (method, args) => {
+    target.call = async (method, args, signal) => {
       if (method === "info") {
+        assert.ok(signal instanceof AbortSignal);
         targetProbes++;
         if (!endpointReady) {
           await probe.wait();

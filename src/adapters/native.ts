@@ -133,7 +133,12 @@ export class NativeEndpoint implements Endpoint {
       throw e;
     }
   }
-  async call<T = any>(method: string, a: Record<string, any> = {}): Promise<T> {
+  async call<T = any>(
+    method: string,
+    a: Record<string, any> = {},
+    signal?: AbortSignal,
+  ): Promise<T> {
+    signal?.throwIfAborted();
     if (this.closed) throw Error("Endpoint closed");
     const p = a.path === undefined ? "" : normalized(this.config, a.path);
     let r: any;

@@ -69,7 +69,9 @@ export class Core extends EventEmitter {
   private probeRecovery(endpoint: Endpoint) {
     const existing = this.recoveryProbes.get(endpoint);
     if (existing) return existing;
-    const probe = endpoint.call("info").finally(() => this.recoveryProbes.delete(endpoint));
+    const probe = endpoint
+      .call("info", {}, AbortSignal.timeout(10_000))
+      .finally(() => this.recoveryProbes.delete(endpoint));
     this.recoveryProbes.set(endpoint, probe);
     return probe;
   }
