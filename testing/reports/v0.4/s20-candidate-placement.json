@@ -1,0 +1,379 @@
+{
+  "inferenceCommit": "c4734f4f8aabd1ed892dcaaa1cb8f9a3d03ad214",
+  "assetManifestSha256": "00e070ce6ad793f2e0b88b34b02c1465e9f56466234e924c4c900489f2cd8556",
+  "placement": {
+    "files": 72,
+    "bytes": 12232308531,
+    "seconds": 35.202182822162285
+  },
+  "nfs": {
+    "workloadSha256": "46dbc998c9d1d48111267c40741dd3200f2e5bcf4075f8c4c97f4451160dce50",
+    "backend": "native",
+    "gpu": {
+      "deviceFingerprint": "b65c148db32f1449",
+      "cpuCount": 4,
+      "totalBudgetMiB": 22016,
+      "sampleHz": 20,
+      "maximumSampleGapMs": 111.488,
+      "baselineFramebufferMiB": 582.5,
+      "peakFramebufferMiB": 12679.375,
+      "peakOwnedComputeMiB": 12078.0,
+      "remainingOwnedProcesses": 0,
+      "remainingOwnedGpuProcesses": 0
+    },
+    "coldMs": 92003.7275198847,
+    "warmMedianMs": 12453.294896986336,
+    "warmMedianHashedBytes": 30392957098,
+    "requests": [
+      {
+        "cold": true,
+        "milliseconds": 92003.7275198847,
+        "loadMs": 76188.286,
+        "executionMs": 15747.497,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 61,
+            "hashed_bytes": 13166405537,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 5942.855106115341,
+            "check_ms": 5942.855106115341
+          },
+          "v22": {
+            "hashed_files": 56,
+            "hashed_bytes": 7652297299,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 3539.3167910575867,
+            "check_ms": 3539.3167910575867
+          },
+          "emotion_text": {
+            "hashed_files": 50,
+            "hashed_bytes": 9314941432,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 4306.891673088074,
+            "check_ms": 4306.891673088074
+          },
+          "numeric": {
+            "hashed_files": 8,
+            "hashed_bytes": 259312830,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 121.81131505966187,
+            "check_ms": 121.81131505966187
+          }
+        }
+      },
+      {
+        "cold": false,
+        "milliseconds": 12346.07119509019,
+        "loadMs": null,
+        "executionMs": 12267.363,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 61,
+            "hashed_bytes": 13166405537,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 5929.132210731506,
+            "check_ms": 5929.132210731506
+          },
+          "v22": {
+            "hashed_files": 56,
+            "hashed_bytes": 7652297299,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 3529.657041311264,
+            "check_ms": 3529.657041311264
+          },
+          "emotion_text": {
+            "hashed_files": 50,
+            "hashed_bytes": 9314941432,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 4279.078689575195,
+            "check_ms": 4279.078689575195
+          },
+          "numeric": {
+            "hashed_files": 8,
+            "hashed_bytes": 259312830,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 120.7551441192627,
+            "check_ms": 120.7551441192627
+          }
+        }
+      },
+      {
+        "cold": false,
+        "milliseconds": 12505.564047023654,
+        "loadMs": null,
+        "executionMs": 12462.906,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 61,
+            "hashed_bytes": 13166405537,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 5938.198422670364,
+            "check_ms": 5938.198422670364
+          },
+          "v22": {
+            "hashed_files": 56,
+            "hashed_bytes": 7652297299,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 3526.3655145168304,
+            "check_ms": 3526.3655145168304
+          },
+          "emotion_text": {
+            "hashed_files": 50,
+            "hashed_bytes": 9314941432,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 4295.122401475906,
+            "check_ms": 4295.122401475906
+          },
+          "numeric": {
+            "hashed_files": 8,
+            "hashed_bytes": 259312830,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 120.56439208984375,
+            "check_ms": 120.56439208984375
+          }
+        }
+      },
+      {
+        "cold": false,
+        "milliseconds": 12453.294896986336,
+        "loadMs": null,
+        "executionMs": 12382.001,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 61,
+            "hashed_bytes": 13166405537,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 5942.835668802261,
+            "check_ms": 5942.835668802261
+          },
+          "v22": {
+            "hashed_files": 56,
+            "hashed_bytes": 7652297299,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 3536.721719264984,
+            "check_ms": 3536.721719264984
+          },
+          "emotion_text": {
+            "hashed_files": 50,
+            "hashed_bytes": 9314941432,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 4296.142966032028,
+            "check_ms": 4296.142966032028
+          },
+          "numeric": {
+            "hashed_files": 8,
+            "hashed_bytes": 259312830,
+            "reused_files": 0,
+            "reused_bytes": 0,
+            "hash_ms": 121.0693039894104,
+            "check_ms": 121.0693039894104
+          }
+        }
+      }
+    ]
+  },
+  "ext4": {
+    "workloadSha256": "46dbc998c9d1d48111267c40741dd3200f2e5bcf4075f8c4c97f4451160dce50",
+    "backend": "native",
+    "gpu": {
+      "deviceFingerprint": "b65c148db32f1449",
+      "cpuCount": 4,
+      "totalBudgetMiB": 22016,
+      "sampleHz": 20,
+      "maximumSampleGapMs": 97.11,
+      "baselineFramebufferMiB": 582.5,
+      "peakFramebufferMiB": 12601.375,
+      "peakOwnedComputeMiB": 12000.0,
+      "remainingOwnedProcesses": 0,
+      "remainingOwnedGpuProcesses": 0
+    },
+    "coldMs": 47661.55038890429,
+    "warmMedianMs": 1985.2473391219974,
+    "warmMedianHashedBytes": 239509979,
+    "requests": [
+      {
+        "cold": true,
+        "milliseconds": 47661.55038890429,
+        "loadMs": 42327.897,
+        "executionMs": 5238.091,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 2,
+            "hashed_bytes": 79857435,
+            "reused_files": 59,
+            "reused_bytes": 13086548102,
+            "hash_ms": 36.871546030044556,
+            "check_ms": 37.65874648094177
+          },
+          "v22": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 55,
+            "reused_bytes": 7572471027,
+            "hash_ms": 37.907798051834106,
+            "check_ms": 38.71517825126648
+          },
+          "emotion_text": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 49,
+            "reused_bytes": 9235115160,
+            "hash_ms": 37.861818075180054,
+            "check_ms": 38.59698009490967
+          },
+          "numeric": {
+            "hashed_files": 0,
+            "hashed_bytes": 0,
+            "reused_files": 8,
+            "reused_bytes": 259312830,
+            "hash_ms": 0.0,
+            "check_ms": 0.12609028816223145
+          }
+        }
+      },
+      {
+        "cold": false,
+        "milliseconds": 1983.1893248483539,
+        "loadMs": null,
+        "executionMs": 1918.651,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 2,
+            "hashed_bytes": 79857435,
+            "reused_files": 59,
+            "reused_bytes": 13086548102,
+            "hash_ms": 38.26037907600403,
+            "check_ms": 39.04164910316467
+          },
+          "v22": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 55,
+            "reused_bytes": 7572471027,
+            "hash_ms": 38.34296798706055,
+            "check_ms": 39.159048080444336
+          },
+          "emotion_text": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 49,
+            "reused_bytes": 9235115160,
+            "hash_ms": 38.322067975997925,
+            "check_ms": 39.047179222106934
+          },
+          "numeric": {
+            "hashed_files": 0,
+            "hashed_bytes": 0,
+            "reused_files": 8,
+            "reused_bytes": 259312830,
+            "hash_ms": 0.0,
+            "check_ms": 0.12279033660888672
+          }
+        }
+      },
+      {
+        "cold": false,
+        "milliseconds": 1985.2473391219974,
+        "loadMs": null,
+        "executionMs": 1926.784,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 2,
+            "hashed_bytes": 79857435,
+            "reused_files": 59,
+            "reused_bytes": 13086548102,
+            "hash_ms": 36.76127505302429,
+            "check_ms": 37.536266565322876
+          },
+          "v22": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 55,
+            "reused_bytes": 7572471027,
+            "hash_ms": 37.63162708282471,
+            "check_ms": 38.434417724609375
+          },
+          "emotion_text": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 49,
+            "reused_bytes": 9235115160,
+            "hash_ms": 37.63926696777344,
+            "check_ms": 38.3688280582428
+          },
+          "numeric": {
+            "hashed_files": 0,
+            "hashed_bytes": 0,
+            "reused_files": 8,
+            "reused_bytes": 259312830,
+            "hash_ms": 0.0,
+            "check_ms": 0.13547992706298828
+          }
+        }
+      },
+      {
+        "cold": false,
+        "milliseconds": 1990.9210179466754,
+        "loadMs": null,
+        "executionMs": 1915.243,
+        "frozenEquivalent": true,
+        "roleAssetChecks": {
+          "asr": {
+            "hashed_files": 2,
+            "hashed_bytes": 79857435,
+            "reused_files": 59,
+            "reused_bytes": 13086548102,
+            "hash_ms": 36.67996597290039,
+            "check_ms": 37.47108769416809
+          },
+          "v22": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 55,
+            "reused_bytes": 7572471027,
+            "hash_ms": 37.632216930389404,
+            "check_ms": 38.439507484436035
+          },
+          "emotion_text": {
+            "hashed_files": 1,
+            "hashed_bytes": 79826272,
+            "reused_files": 49,
+            "reused_bytes": 9235115160,
+            "hash_ms": 37.598347187042236,
+            "check_ms": 38.31269907951355
+          },
+          "numeric": {
+            "hashed_files": 0,
+            "hashed_bytes": 0,
+            "reused_files": 8,
+            "reused_bytes": 259312830,
+            "hash_ms": 0.0,
+            "check_ms": 0.12517976760864258
+          }
+        }
+      }
+    ]
+  }
+}
