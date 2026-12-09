@@ -21,6 +21,15 @@ export interface JobContext {
   touch: (key: string) => void;
 }
 type Runner = (ctx: JobContext) => Promise<any>;
+export type JobCapacity = { queued?: number; queuedPerEndpoint?: number };
+export class QueueCapacityExceeded extends Error {
+  constructor(
+    public scope: "workspace" | "endpoint",
+    public limit: number,
+  ) {
+    super("JOB_QUEUE_FULL " + scope + " limit=" + limit);
+  }
+}
 export class Jobs extends EventEmitter {
   readonly records = new Map<string, Job>();
   private runners = new Map<string, Runner>();
@@ -37,6 +46,9 @@ export class Jobs extends EventEmitter {
   private submissions = new Map<string, Promise<any>>();
   private logs = new Set<Promise<void>>();
   private receipts = new Set<string>();
+  private pendingAdmission = new Set<string>();
+  private lastLane = new Map<string, string>();
+  private rejected = 0;
   private get operationsDir() {
     return path.join(this.dir, "operations");
   }
@@ -158,8 +170,13 @@ export class Jobs extends EventEmitter {
     private dir: string,
     private profile: Profiler,
     private transferLimit = 2,
+    private capacity: JobCapacity = {},
   ) {
     super();
+    for (const value of Object.values(capacity)) {
+      if (!Number.isSafeInteger(value) || value < 1)
+        throw Error("Invalid job capacity");
+    }
   }
   register(kind: string, runner: Runner) {
     this.runners.set(kind, runner);
@@ -248,6 +265,57 @@ export class Jobs extends EventEmitter {
       }
     }
   }
+  private lane(j: Pick<Job, "kind" | "input">): string {
+    const input = j.input;
+    return (
+      input?.target?.endpoint ??
+      input?.ref?.endpoint ??
+      input?.endpoint ??
+      "local"
+    );
+  }
+  private reserve(j: Pick<Job, "kind" | "input">) {
+    const entries = [...this.records.values()].filter(
+      (job) => job.state === "queued",
+    );
+    const queued = this.capacity.queued ?? 256;
+    const perEndpoint = this.capacity.queuedPerEndpoint ?? 64;
+    const endpoint = this.lane(j);
+    const issue =
+      entries.length >= queued
+        ? new QueueCapacityExceeded("workspace", queued)
+        : entries.filter((job) => this.lane(job) === endpoint).length >=
+            perEndpoint
+          ? new QueueCapacityExceeded("endpoint", perEndpoint)
+          : undefined;
+    if (issue) {
+      this.rejected++;
+      this.profile.record("job.backpressure", {
+        scope: issue.scope,
+        limit: issue.limit,
+        kind: j.kind,
+      });
+      throw issue;
+    }
+  }
+  private admit(j: Job) {
+    this.pendingAdmission.add(j.id);
+    void this.save(j).then(
+      () => {
+        this.pendingAdmission.delete(j.id);
+        this.pump();
+      },
+      (error) => {
+        this.pendingAdmission.delete(j.id);
+        if (j.state === "queued") {
+          j.state = "failed";
+          j.error = "Task journal: " + String(error);
+          this.emit("change", j);
+        }
+        this.pump();
+      },
+    );
+  }
   submit(
     kind: string,
     input: any,
@@ -260,6 +328,7 @@ export class Jobs extends EventEmitter {
   ): Job {
     if (this.closed) throw Error("Session is closing");
     if (!this.runners.has(kind)) throw Error("Unknown task kind");
+    this.reserve({ kind, input });
     const now = Date.now();
     const j: Job = {
       id: identity?.id ?? randomUUID(),
@@ -281,14 +350,7 @@ export class Jobs extends EventEmitter {
     this.track(j, true);
     this.records.set(j.id, j);
     this.locks.set(j.id, locks);
-    void this.save(j).then(
-      () => this.pump(),
-      (error) => {
-        j.state = "failed";
-        j.error = "Task journal: " + String(error);
-        this.emit("change", j);
-      },
-    );
+    this.admit(j);
     this.emit("change", j);
     return j;
   }
@@ -321,6 +383,8 @@ export class Jobs extends EventEmitter {
       states[j.state] = (states[j.state] ?? 0) + 1;
     return {
       records: this.records.size,
+      rejected: this.rejected,
+      pendingAdmission: this.pendingAdmission.size,
       historyOnDisk: this.historyCount,
       retainedTerminal: [...this.records.values()].filter((j) =>
         this.terminal(j),
@@ -531,10 +595,14 @@ export class Jobs extends EventEmitter {
         throw Error(
           "Package manager process state must be checked; submit a new command",
         );
+      this.reserve(j);
       j.pauseReason = undefined;
       j.state = "queued";
       j.error = undefined;
       this.requests.delete(id);
+      this.admit(j);
+      this.emit("change", j);
+      return j;
     } else {
       const state = action === "pause" ? "paused" : "cancelled";
       if (action === "pause") j.pauseReason = "user";
@@ -587,29 +655,53 @@ export class Jobs extends EventEmitter {
   }
   private pump() {
     if (this.closed) return;
-    for (const j of this.records.values()) {
+    const laneGroups = new Map<string, Map<string, Job[]>>();
+    for (const job of this.records.values()) {
       if (
-        j.state !== "queued" ||
-        this.running.has(j.id) ||
-        this.executions.has(j.id)
+        job.state !== "queued" ||
+        this.running.has(job.id) ||
+        this.executions.has(job.id) ||
+        this.pendingAdmission.has(job.id)
       )
         continue;
-      const n = [...this.running].filter(
-        (id) => this.get(id).kind === j.kind,
-      ).length;
-      if (
-        n >= (j.kind === "transfer" ? this.transferLimit : 2) ||
-        this.conflict(this.locks.get(j.id) ?? [])
-      )
-        continue;
-      this.running.add(j.id);
-      this.held.set(j.id, this.locks.get(j.id) ?? []);
-      const execution = this.run(j).finally(() => {
-        if (this.executions.get(j.id) === execution)
-          this.executions.delete(j.id);
-        this.pump();
-      });
-      this.executions.set(j.id, execution);
+      let lanes = laneGroups.get(job.kind);
+      if (!lanes) laneGroups.set(job.kind, (lanes = new Map()));
+      const lane = this.lane(job);
+      let list = lanes.get(lane);
+      if (!list) lanes.set(lane, (list = []));
+      list.push(job);
+    }
+    for (const [kind, lanes] of laneGroups) {
+      const keys = [...lanes.keys()];
+      const start =
+        (keys.indexOf(this.lastLane.get(kind) ?? "") + 1) % keys.length;
+      const byTurn = keys.slice(start).concat(keys.slice(0, start));
+      let slots =
+        (kind === "transfer" ? this.transferLimit : 2) -
+        [...this.running].filter((id) => this.get(id).kind === kind).length;
+      while (slots > 0) {
+        let started = false;
+        for (const lane of byTurn) {
+          const list = lanes.get(lane)!;
+          const index = list.findIndex(
+            (j) => !this.conflict(this.locks.get(j.id) ?? []),
+          );
+          if (index < 0) continue;
+          const [j] = list.splice(index, 1);
+          started = true;
+          this.lastLane.set(kind, lane);
+          this.running.add(j.id);
+          this.held.set(j.id, this.locks.get(j.id) ?? []);
+          const execution = this.run(j).finally(() => {
+            if (this.executions.get(j.id) === execution)
+              this.executions.delete(j.id);
+            this.pump();
+          });
+          this.executions.set(j.id, execution);
+          if (--slots === 0) break;
+        }
+        if (!started) break;
+      }
     }
   }
   private async run(j: Job) {

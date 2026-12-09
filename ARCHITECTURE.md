@@ -265,3 +265,7 @@ Transfers 仍拥有业务事务、路径冲突和结果提交。PeerTransfer 由
 ## 架构验证
 
 项目验证记录经端点读取。MCP 和资源页共用解析、证据选择和计划预览。界面确认后由后台作业在目标端点运行 argv，记录配置指纹、工作区状态、各步骤退出码和日志。测试取消沿用端点进程生命周期。设计与记录协议见 [架构验证](docs/TESTING_WORKFLOW.md)。
+
+### Wayfarer job admission
+
+Jobs admits queued work against a workspace limit and a destination-endpoint limit before allocating the job. A duplicate operation reads its original receipt before submitting. The dispatch pump only starts new work after its admission journal write succeeds. Within each job kind, a round-robin visit of eligible destination lanes shares slots, with the pre-existing path conflict lock at actual execution. Queue saturation returns JOB_QUEUE_FULL with its scope and limit, while already admitted work keeps its original receipt.

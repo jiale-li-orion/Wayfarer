@@ -12,3 +12,10 @@ The manifest controls the seed, admitted test size, arrival schedule (closed/con
 The report retains per-job offered/sent/completed timestamps and queue wait, outcome, actual bytes, and integrity status. The end-to-end distribution is for validated successful copies; failure and cancellation counts retain the rest of the denominator. Timings based on fewer than 100 samples explicitly mark the tail as a short-run observation. CPU and RSS cover the harness process, and leases/buffers are read from the actual transfer subsystem. No disk/lock attribution follows from the Node CPU profile alone.
 
 For a comparison, retain the manifest, revision, profile, and report together. Use an unused path for each report. Avoid comparing a generated report from a dirty checkout with a release candidate.
+
+Run one burst with an explicit queue boundary to validate backpressure. Its success criterion permits expected capacity rejection and requires all other copies to verify. Run a clean checkout for a genuine profile.
+```sh
+node --import tsx testing/workloads/transfer.ts testing/workloads/local-transfer-queue.json .local/v04/queue.json
+node testing/workloads/sweep.mjs testing/workloads/local-transfer-smoke.json .local/v04/sweep
+```
+The sweep varies both configured transfer concurrency and closed-loop client population. It produces observations, not a release claim. Its default workload is deliberately short; use a reviewed sustained manifest near the target resource and saturation limit for capacity decisions.

@@ -76,6 +76,8 @@ export async function activate(context: vscode.ExtensionContext) {
   const core = new Core(storage, helper, profile, {
     pageSize: config.get<number>("pageSize"),
     transferConcurrency: config.get<number>("transferConcurrency"),
+    jobCapacity: {queued:config.get<number>("jobQueueLimit") ?? 256,
+      queuedPerEndpoint:config.get<number>("endpointJobQueueLimit") ?? 64},
     monitorPython: config.get<string>("monitorPython") || undefined,
     resourceRecordingDirectory:
       config.get<string>("resourceRecordingDirectory") || undefined,

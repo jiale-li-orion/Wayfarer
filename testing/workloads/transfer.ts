@@ -6,6 +6,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Core } from "../../src/core/core";
 import { Profiler } from "../../src/core/log";
+import { QueueCapacityExceeded } from "../../src/core/jobs";
 
 type Config = {
   seed: number;
@@ -17,6 +18,9 @@ type Config = {
   bytes: number;
   deadlineMs: number;
   maxRssBytes: number;
+  queued?: number;
+  queuedPerEndpoint?: number;
+  expectedRejected?: boolean;
 };
 type Observation = {
   id: number;
@@ -54,6 +58,10 @@ function validated(config: Config) {
     throw Error("Invalid arrival");
   if (config.arrival === "constant" || config.arrival === "step")
     assertInteger(config.perSecond ?? 0, 1, 1000, "arrival rate");
+  if (config.queued !== undefined)
+    assertInteger(config.queued, 1, 2000, "queued");
+  if (config.queuedPerEndpoint !== undefined)
+    assertInteger(config.queuedPerEndpoint, 1, 2000, "queuedPerEndpoint");
   return config;
 }
 function seededBytes(bytes: number, seed: number) {
@@ -118,7 +126,15 @@ async function executeWithStorage(config: Config, tmp: string) {
       if (event.stage === "job.start")
         jobsStarted.set(event.job, event.queueMs);
     }),
-    { transferConcurrency: config.transferConcurrency },
+    {
+      transferConcurrency: config.transferConcurrency,
+      jobCapacity: {
+        ...(config.queued ? { queued: config.queued } : {}),
+        ...(config.queuedPerEndpoint
+          ? { queuedPerEndpoint: config.queuedPerEndpoint }
+          : {}),
+      },
+    },
   );
   let start = performance.now();
   const pending = new Set<string>();
@@ -209,7 +225,8 @@ async function executeWithStorage(config: Config, tmp: string) {
           await delay(12);
         }
       } catch (e) {
-        row.state = "error";
+        row.state =
+          e instanceof QueueCapacityExceeded ? "backpressure" : "error";
         row.detail = String(e);
         row.finishedMs = performance.now() - start;
       }
@@ -320,7 +337,12 @@ await fs.writeFile(output, JSON.stringify(result, null, 2) + "\n", {
 });
 if (
   result.abortReason ||
-  result.successful !== config.requests ||
+  (config.expectedRejected
+    ? !(
+        result.outcomes.backpressure &&
+        result.successful + result.outcomes.backpressure === config.requests
+      )
+    : result.successful !== config.requests) ||
   result.resources.final.leases ||
   result.resources.final.buffers
 )

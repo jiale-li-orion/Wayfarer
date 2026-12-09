@@ -37,7 +37,7 @@ export class Core extends EventEmitter {
   agentStats?: () => any;
   workspaceUiStats?: () => any;
   environmentUiStats?: () => any;
-  inferenceServices?: import('./inferenceServices').InferenceServices;
+  inferenceServices?: import("./inferenceServices").InferenceServices;
   workspaceStore?: import("./workspaces").WorkspaceStore;
   readonly endpoints: Endpoints;
   readonly directories: Directories;
@@ -107,6 +107,7 @@ export class Core extends EventEmitter {
     options: {
       pageSize?: number;
       transferConcurrency?: number;
+      jobCapacity?: import("./jobs").JobCapacity;
       trash?: (p: string) => Promise<void>;
       monitorPython?: string;
       resourceRecordingDirectory?: string;
@@ -153,6 +154,7 @@ export class Core extends EventEmitter {
       path.join(storage, "jobs"),
       profile,
       options.transferConcurrency,
+      options.jobCapacity,
     );
     this.inspector = new Inspector(this.endpoints, storage, profile);
     this.monitor.projects = () => this.inspector.projects();
@@ -357,7 +359,8 @@ export class Core extends EventEmitter {
     if (this.stage !== "running") throw Error("Map is closing");
     if (client && !this.clients.has(client))
       throw Error("Client connection released");
-    if (method === "testingRun" && actor !== "user") throw Error("请在架构验证界面确认后执行");
+    if (method === "testingRun" && actor !== "user")
+      throw Error("请在架构验证界面确认后执行");
     if (
       a.operationId &&
       [
@@ -464,7 +467,9 @@ export class Core extends EventEmitter {
       case "testingInspect": {
         const projects = this.inspector.projects();
         const current = this.view.root;
-        const ref = a.ref ?? projects.find(p => current && refKey(p) === refKey(current)) ??
+        const ref =
+          a.ref ??
+          projects.find((p) => current && refKey(p) === refKey(current)) ??
           (projects.length === 1 ? projects[0] : undefined);
         if (!ref) return { projects };
         return this.testing.inspect(ref, a.view ?? "summary", a.id, a.offset);
@@ -472,10 +477,18 @@ export class Core extends EventEmitter {
       case "testingPlan":
         return this.testing.plan(a.ref, a.tier, a.contract, a.round);
       case "testingRun": {
-        const plan = await this.testing.plan(a.ref, a.tier, a.contract, a.round);
-        if (plan.fingerprint !== a.fingerprint) throw Error("测试计划已变化，请重新预览");
+        const plan = await this.testing.plan(
+          a.ref,
+          a.tier,
+          a.contract,
+          a.round,
+        );
+        if (plan.fingerprint !== a.fingerprint)
+          throw Error("测试计划已变化，请重新预览");
         const config = this.endpoints.get(plan.ref.endpoint).config;
-        return this.jobs.summary(submit("testing", plan, [alias(config, plan.ref.path)]));
+        return this.jobs.summary(
+          submit("testing", plan, [alias(config, plan.ref.path)]),
+        );
       }
       case "endpoints":
         return this.endpoints.configs();
@@ -561,7 +574,9 @@ export class Core extends EventEmitter {
           a.ref ? a : { ...this.view.modelSelection, ...a },
         );
       case "inferenceServices":
-        return a.id ? this.inferenceServices?.resolve(a.id) : (await this.inferenceServices?.list() ?? []);
+        return a.id
+          ? this.inferenceServices?.resolve(a.id)
+          : ((await this.inferenceServices?.list()) ?? []);
       case "runProfile": {
         if (a.ref) return this.runProfiles.read(a);
         await this.projectRuns.refresh(this.inspector.projects());
