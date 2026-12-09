@@ -1,36 +1,36 @@
 {
-  "candidate": "2982e91f63c2634598e667e68708fd2afce89390",
-  "baseline": "ab05049be680d28d77eb6060c65490f6674ff34a",
+  "candidate": "316efa305ee31eca9db682fe47b3a91480b20f0b",
+  "baseline": "31140683f22b21375b31b6307bd25cb548b13728",
   "design": {
     "path": "docs/engineering/01-v0.4-design.md",
     "commit": "f5eff6ffa11679948302309b80ad8439a26f9d24"
   },
   "beforeProfile": {
-    "path": "testing/reports/v0.4/transfer-before.cpuprofile.gz",
-    "sha256": "d507d81f9bb4f4c8ee05055bcf5065cfbf36d054476b9b221938ab6424703e5c"
+    "path": "testing/reports/v0.4/journal-before.cpuprofile.gz",
+    "sha256": "dfd91262a2ea3457ae6e666af6d178cf786d3450020a6bf4a0ab44053f51602d"
   },
   "afterProfile": {
-    "path": "testing/reports/v0.4/transfer-ready.cpuprofile.gz",
-    "sha256": "1882dc9e770dd812b3d02ec768b5250bf13a286e08705c2b903345dc681974de"
+    "path": "testing/reports/v0.4/journal-after.cpuprofile.gz",
+    "sha256": "cc8e7073e14aa86de1005d7775a8d63fb0062e87a515c87771045e6709a23fc5"
   },
   "test": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "d053250583267440a27f710db516d74d308896ae67f0285d0c2d3e16130ecc62"
+    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
   },
   "benchmark": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "d053250583267440a27f710db516d74d308896ae67f0285d0c2d3e16130ecc62"
+    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
   },
   "architecture": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "d053250583267440a27f710db516d74d308896ae67f0285d0c2d3e16130ecc62"
+    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
   },
   "criticalPath": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "d053250583267440a27f710db516d74d308896ae67f0285d0c2d3e16130ecc62"
+    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
   },
   "performanceReport": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "d053250583267440a27f710db516d74d308896ae67f0285d0c2d3e16130ecc62"
+    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
   }
 }
