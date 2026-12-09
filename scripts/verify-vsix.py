@@ -1,7 +1,7 @@
 """Verify the runtime payload and, when requested, the CI release receipt."""
 
 from argparse import ArgumentParser
-from hashlib import file_digest
+from hashlib import sha256
 import json
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
@@ -25,8 +25,11 @@ def verify_receipt(file, archive, commit, version):
     )
     require(receipt["artifact"] == file.name, "VSIX name does not match the receipt")
     require(receipt["bytes"] == file.stat().st_size, "VSIX size does not match the receipt")
+    checksum = sha256()
     with file.open("rb") as source:
-        digest = file_digest(source, "sha256").hexdigest()
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    digest = checksum.hexdigest()
     require(receipt["sha256"] == digest, "VSIX SHA-256 does not match the receipt")
     detached = file.with_suffix(file.suffix + ".sha256").read_text().strip()
     require(detached == f"{digest}  {file.name}", "VSIX detached checksum does not match")
