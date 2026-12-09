@@ -10,6 +10,46 @@ from contextlib import ExitStack
 
 HELPERS = Path(__file__).resolve().parents[1] / 'helpers'
 
+# Queue a real client before returning from the accept thread startup.
+# Its callback must be ordered after the host readiness frame.
+QUEUE_CLIENT_ON_START = """
+import runpy
+import socket
+import sys
+import threading
+from pathlib import Path
+
+old_stdout = sys.stdout
+opened = threading.Event()
+
+class Output:
+    def write(self, value):
+        result = old_stdout.write(value)
+        if '"clientOpen"' in value:
+            opened.set()
+        return result
+
+    def flush(self):
+        old_stdout.flush()
+
+sys.stdout = Output()
+start = threading.Thread.start
+
+def start_with_client(thread):
+    if getattr(thread._target, '__name__', '') != 'accept':
+        return start(thread)
+    relay_socket = Path.home() / '.local/share/workspace-map/sessions/three.sock'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.connect(str(relay_socket))
+        start(thread)
+        if not opened.wait(3):
+            raise RuntimeError('Queued client never reached the relay')
+
+threading.Thread.start = start_with_client
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+
 class SharedHostTest(unittest.TestCase):
     def test_clients_share_one_host_and_survive_its_exit(self):
         with tempfile.TemporaryDirectory() as home, ExitStack() as cleanup:
@@ -27,8 +67,12 @@ class SharedHostTest(unittest.TestCase):
                 return child
 
             def host(name):
-                child = process([str(HELPERS/'relay.py'),name,name,'map-'+name])
-                self.assertTrue(json.loads(child.stdout.readline())['ready'])
+                command = [str(HELPERS/'relay.py'), name, name, 'map-'+name]
+                if name == 'three':
+                    command = ['-c', QUEUE_CLIENT_ON_START] + command
+                child = process(command)
+                first_frame = json.loads(child.stdout.readline())
+                self.assertTrue(first_frame.get('ready'), first_frame)
                 received = []
                 def serve():
                     for line in child.stdout:

@@ -109,8 +109,9 @@ def accept():
         try: conn, _ = server.accept()
         except OSError: break
         threading.Thread(target=Client(conn).read, daemon=True).start()
-threading.Thread(target=accept, daemon=True).start()
+# Publish readiness on stdout before callbacks from an already queued client.
 emit(dict(ready=True, session=session, mapId=map_id, socket=socket_path, registry=ROOT))
+threading.Thread(target=accept, daemon=True).start()
 try:
     for line in sys.stdin:
         msg = json.loads(line)
