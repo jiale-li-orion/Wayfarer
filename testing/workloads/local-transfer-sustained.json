@@ -1,0 +1,11 @@
+{
+  "seed": 2292,
+  "arrival": "closed",
+  "clients": 8,
+  "sourceLayout": "distinct",
+  "transferConcurrency": 8,
+  "requests": 160,
+  "bytes": 262144,
+  "deadlineMs": 90000,
+  "maxRssBytes": 536870912
+}

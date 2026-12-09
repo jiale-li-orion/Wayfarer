@@ -1,0 +1,30 @@
+{
+  "version": "0.17.0",
+  "candidate": "0bfd04159b9c385e896695c5ffb06fefed8b87a8",
+  "cases": {
+    "a7-s20": {
+      "path": "docs/engineering/v0.4-verification.md",
+      "sha256": "63d962bac5e55d5fd3181384d03af9f3ddd3a7f5353f7f047943cb651cde884e",
+      "outcome": "pending",
+      "reason": "S20 冷暖对照已通过，A7 受控资产及实际冷暖启动待验"
+    },
+    "scheduler": {
+      "path": "docs/engineering/v0.4-verification.md",
+      "sha256": "63d962bac5e55d5fd3181384d03af9f3ddd3a7f5353f7f047943cb651cde884e",
+      "outcome": "pass"
+    },
+    "transfer-persistence": {
+      "path": "docs/engineering/v0.4-verification.md",
+      "sha256": "63d962bac5e55d5fd3181384d03af9f3ddd3a7f5353f7f047943cb651cde884e",
+      "outcome": "pass"
+    }
+  },
+  "capacityPerformance": {
+    "path": "docs/engineering/v0.4-verification.md",
+    "sha256": "63d962bac5e55d5fd3181384d03af9f3ddd3a7f5353f7f047943cb651cde884e"
+  },
+  "liveAcceptance": {
+    "path": "docs/engineering/v0.4-verification.md",
+    "sha256": "63d962bac5e55d5fd3181384d03af9f3ddd3a7f5353f7f047943cb651cde884e"
+  }
+}

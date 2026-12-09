@@ -355,8 +355,11 @@ export function TestingView({ project, call }: { project: Ref; call: Call }) {
               <ol>
                 {plan.steps.map((s: any) => (
                   <li key={s.id}>
-                    <code>{JSON.stringify(s.argv)}</code> · {s.timeoutSeconds}{" "}
-                    秒
+                    <code>
+                      {s.cwd ? s.cwd + " · " : ""}
+                      {JSON.stringify(s.argv)}
+                    </code>{" "}
+                    · {s.timeoutSeconds} 秒
                   </li>
                 ))}
               </ol>

@@ -12,6 +12,7 @@ import { Profiler } from "./log";
 import {
   defaultView,
   refKey,
+  type Endpoint,
   type EndpointConfig,
   type Ref,
   type ViewState,
@@ -37,7 +38,7 @@ export class Core extends EventEmitter {
   agentStats?: () => any;
   workspaceUiStats?: () => any;
   environmentUiStats?: () => any;
-  inferenceServices?: import('./inferenceServices').InferenceServices;
+  inferenceServices?: import("./inferenceServices").InferenceServices;
   workspaceStore?: import("./workspaces").WorkspaceStore;
   readonly endpoints: Endpoints;
   readonly directories: Directories;
@@ -62,30 +63,75 @@ export class Core extends EventEmitter {
   private navigationRevision = 0;
   private closing?: Promise<void>;
   private recovery = new Map<string, NodeJS.Timeout>();
+  private readonly recoveryProbes = new WeakMap<Endpoint, {
+    backoffMs: number;
+    retryAt: number;
+    pending?: Promise<number | undefined>;
+  }>();
   private clients = new Set<string>();
   private stage = "running";
+  private probeRecovery(endpoint: Endpoint): Promise<number | undefined> {
+    const state = this.recoveryProbes.get(endpoint) ?? { backoffMs: 1000, retryAt: 0 };
+    if (state.pending) return state.pending;
+    if (state.retryAt > performance.now()) return Promise.resolve(state.retryAt);
+
+    state.pending = endpoint.call("info", {}, AbortSignal.timeout(10_000)).then(
+      () => {
+        this.recoveryProbes.delete(endpoint);
+        return undefined;
+      },
+      () => {
+        state.backoffMs = Math.min(state.backoffMs * 2, 30_000);
+        const jitter = Math.floor(state.backoffMs * 0.2 * (1 - Math.random()));
+        state.retryAt = performance.now() + state.backoffMs - jitter;
+        state.pending = undefined;
+        return state.retryAt;
+      },
+    );
+    this.recoveryProbes.set(endpoint, state);
+    return state.pending;
+  }
   private recover(id: string, delay = 1000) {
     if (this.closing || this.recovery.has(id)) return;
     const timer = setTimeout(async () => {
-      this.recovery.delete(id);
       const job = this.jobs.records.get(id);
-      if (
-        this.closing ||
-        job?.state !== "paused" ||
-        job.pauseReason !== "network"
-      )
-        return;
-      const refs = [...job.input.sources, job.input.target];
+      const ownsRecovery = () =>
+        !this.closing &&
+        this.recovery.get(id) === timer &&
+        this.jobs.records.get(id) === job &&
+        job?.state === "paused" &&
+        job.pauseReason === "network";
+      let retryAt: number | undefined;
       try {
-        for (const endpoint of new Set<string>(
-          refs.map((r: Ref) => r.endpoint),
-        )) {
-          if (!this.endpoints.enabled(endpoint)) return;
-          await this.endpoints.get(endpoint).call("info");
+        if (!job || !ownsRecovery()) return;
+        const refs = [...job.input.sources, job.input.target];
+        const endpointIds = new Set<string>(refs.map((r: Ref) => r.endpoint));
+        const endpoints: Endpoint[] = [];
+        let blockedUntil = 0;
+        for (const endpointId of endpointIds) {
+          if (!this.endpoints.enabled(endpointId)) return;
+          const endpoint = this.endpoints.get(endpointId);
+          endpoints.push(endpoint);
+          blockedUntil = Math.max(blockedUntil, this.recoveryProbes.get(endpoint)?.retryAt ?? 0);
         }
-        this.jobs.control(id, "resume");
+        // Skip the healthy side of a route while any required endpoint is cooling down.
+        if (blockedUntil > performance.now()) {
+          retryAt = blockedUntil;
+          return;
+        }
+        for (const endpoint of endpoints) {
+          if (!ownsRecovery()) return;
+          retryAt = await this.probeRecovery(endpoint);
+          if (retryAt !== undefined) return;
+        }
+        if (ownsRecovery()) this.jobs.control(id, "resume");
       } catch {
-        this.recover(id, Math.min(delay * 2, 30000));
+        retryAt = performance.now() + Math.min(delay * 2, 30_000);
+      } finally {
+        const retry = ownsRecovery();
+        if (this.recovery.get(id) === timer) this.recovery.delete(id);
+        if (retry && retryAt !== undefined)
+          this.recover(id, Math.max(1, Math.ceil(retryAt - performance.now())));
       }
     }, delay);
     timer.unref();
@@ -107,6 +153,7 @@ export class Core extends EventEmitter {
     options: {
       pageSize?: number;
       transferConcurrency?: number;
+      jobCapacity?: import("./jobs").JobCapacity;
       trash?: (p: string) => Promise<void>;
       monitorPython?: string;
       resourceRecordingDirectory?: string;
@@ -153,6 +200,7 @@ export class Core extends EventEmitter {
       path.join(storage, "jobs"),
       profile,
       options.transferConcurrency,
+      options.jobCapacity,
     );
     this.inspector = new Inspector(this.endpoints, storage, profile);
     this.monitor.projects = () => this.inspector.projects();
@@ -224,6 +272,11 @@ export class Core extends EventEmitter {
     });
     this.jobs.register("mutation", (c) => this.mutate(c));
     this.jobs.on("change", (j) => {
+      const recovery = this.recovery.get(j.id);
+      if (recovery && (j.state !== "paused" || j.pauseReason !== "network")) {
+        clearTimeout(recovery);
+        this.recovery.delete(j.id);
+      }
       if (!["running", "queued"].includes(j.state))
         for (const [key, id] of this.inventories)
           if (id === j.id) this.inventories.delete(key);
@@ -357,7 +410,8 @@ export class Core extends EventEmitter {
     if (this.stage !== "running") throw Error("Map is closing");
     if (client && !this.clients.has(client))
       throw Error("Client connection released");
-    if (method === "testingRun" && actor !== "user") throw Error("请在架构验证界面确认后执行");
+    if (method === "testingRun" && actor !== "user")
+      throw Error("请在架构验证界面确认后执行");
     if (
       a.operationId &&
       [
@@ -464,7 +518,9 @@ export class Core extends EventEmitter {
       case "testingInspect": {
         const projects = this.inspector.projects();
         const current = this.view.root;
-        const ref = a.ref ?? projects.find(p => current && refKey(p) === refKey(current)) ??
+        const ref =
+          a.ref ??
+          projects.find((p) => current && refKey(p) === refKey(current)) ??
           (projects.length === 1 ? projects[0] : undefined);
         if (!ref) return { projects };
         return this.testing.inspect(ref, a.view ?? "summary", a.id, a.offset);
@@ -472,10 +528,18 @@ export class Core extends EventEmitter {
       case "testingPlan":
         return this.testing.plan(a.ref, a.tier, a.contract, a.round);
       case "testingRun": {
-        const plan = await this.testing.plan(a.ref, a.tier, a.contract, a.round);
-        if (plan.fingerprint !== a.fingerprint) throw Error("测试计划已变化，请重新预览");
+        const plan = await this.testing.plan(
+          a.ref,
+          a.tier,
+          a.contract,
+          a.round,
+        );
+        if (plan.fingerprint !== a.fingerprint)
+          throw Error("测试计划已变化，请重新预览");
         const config = this.endpoints.get(plan.ref.endpoint).config;
-        return this.jobs.summary(submit("testing", plan, [alias(config, plan.ref.path)]));
+        return this.jobs.summary(
+          submit("testing", plan, [alias(config, plan.ref.path)]),
+        );
       }
       case "endpoints":
         return this.endpoints.configs();
@@ -561,7 +625,9 @@ export class Core extends EventEmitter {
           a.ref ? a : { ...this.view.modelSelection, ...a },
         );
       case "inferenceServices":
-        return a.id ? this.inferenceServices?.resolve(a.id) : (await this.inferenceServices?.list() ?? []);
+        return a.id
+          ? this.inferenceServices?.resolve(a.id)
+          : ((await this.inferenceServices?.list()) ?? []);
       case "runProfile": {
         if (a.ref) return this.runProfiles.read(a);
         await this.projectRuns.refresh(this.inspector.projects());

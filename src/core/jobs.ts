@@ -21,6 +21,19 @@ export interface JobContext {
   touch: (key: string) => void;
 }
 type Runner = (ctx: JobContext) => Promise<any>;
+export type JobCapacity = {
+  queued?: number;
+  queuedPerEndpoint?: number;
+  runningTransfersPerEndpoint?: number;
+};
+export class QueueCapacityExceeded extends Error {
+  constructor(
+    public scope: "workspace" | "endpoint",
+    public limit: number,
+  ) {
+    super("JOB_QUEUE_FULL " + scope + " limit=" + limit);
+  }
+}
 export class Jobs extends EventEmitter {
   readonly records = new Map<string, Job>();
   private runners = new Map<string, Runner>();
@@ -37,6 +50,9 @@ export class Jobs extends EventEmitter {
   private submissions = new Map<string, Promise<any>>();
   private logs = new Set<Promise<void>>();
   private receipts = new Set<string>();
+  private pendingAdmission = new Set<string>();
+  private lastLane = new Map<string, string>();
+  private rejected = 0;
   private get operationsDir() {
     return path.join(this.dir, "operations");
   }
@@ -134,6 +150,8 @@ export class Jobs extends EventEmitter {
   >();
   private transferKinds = new Map<string, string | null>();
   private readonly recentLimit = 100;
+  private readonly checkpointRetries = new Map<string, Map<string, string>>();
+  private readonly separateOnAppend = new Set<string>();
   private terminal(j: Pick<Job, "state">) {
     return j.state === "completed" || j.state === "cancelled";
   }
@@ -158,8 +176,13 @@ export class Jobs extends EventEmitter {
     private dir: string,
     private profile: Profiler,
     private transferLimit = 2,
+    private capacity: JobCapacity = {},
   ) {
     super();
+    for (const value of Object.values(capacity)) {
+      if (!Number.isSafeInteger(value) || value < 1)
+        throw Error("Invalid job capacity");
+    }
   }
   register(kind: string, runner: Runner) {
     this.runners.set(kind, runner);
@@ -208,10 +231,13 @@ export class Jobs extends EventEmitter {
                 () => false,
               )
             ) {
+              // A prior writer may have stopped before the final newline.
+              this.separateOnAppend.add(j.id);
               for await (const line of createInterface({
                 input: createReadStream(journal),
                 crlfDelay: Infinity,
               })) {
+                if (!line) continue;
                 try {
                   const update = JSON.parse(line);
                   if (update.deleted) delete j.checkpoint[update.key];
@@ -248,6 +274,57 @@ export class Jobs extends EventEmitter {
       }
     }
   }
+  private lane(j: Pick<Job, "kind" | "input">): string {
+    const input = j.input;
+    return (
+      input?.target?.endpoint ??
+      input?.ref?.endpoint ??
+      input?.endpoint ??
+      "local"
+    );
+  }
+  private reserve(j: Pick<Job, "kind" | "input">) {
+    const entries = [...this.records.values()].filter(
+      (job) => job.state === "queued",
+    );
+    const queued = this.capacity.queued ?? 256;
+    const perEndpoint = this.capacity.queuedPerEndpoint ?? 64;
+    const endpoint = this.lane(j);
+    const issue =
+      entries.length >= queued
+        ? new QueueCapacityExceeded("workspace", queued)
+        : entries.filter((job) => this.lane(job) === endpoint).length >=
+            perEndpoint
+          ? new QueueCapacityExceeded("endpoint", perEndpoint)
+          : undefined;
+    if (issue) {
+      this.rejected++;
+      this.profile.record("job.backpressure", {
+        scope: issue.scope,
+        limit: issue.limit,
+        kind: j.kind,
+      });
+      throw issue;
+    }
+  }
+  private admit(j: Job) {
+    this.pendingAdmission.add(j.id);
+    void this.save(j).then(
+      () => {
+        this.pendingAdmission.delete(j.id);
+        this.pump();
+      },
+      (error) => {
+        this.pendingAdmission.delete(j.id);
+        if (j.state === "queued") {
+          j.state = "failed";
+          j.error = "Task journal: " + String(error);
+          this.emit("change", j);
+        }
+        this.pump();
+      },
+    );
+  }
   submit(
     kind: string,
     input: any,
@@ -260,6 +337,7 @@ export class Jobs extends EventEmitter {
   ): Job {
     if (this.closed) throw Error("Session is closing");
     if (!this.runners.has(kind)) throw Error("Unknown task kind");
+    this.reserve({ kind, input });
     const now = Date.now();
     const j: Job = {
       id: identity?.id ?? randomUUID(),
@@ -281,14 +359,7 @@ export class Jobs extends EventEmitter {
     this.track(j, true);
     this.records.set(j.id, j);
     this.locks.set(j.id, locks);
-    void this.save(j).then(
-      () => this.pump(),
-      (error) => {
-        j.state = "failed";
-        j.error = "Task journal: " + String(error);
-        this.emit("change", j);
-      },
-    );
+    this.admit(j);
     this.emit("change", j);
     return j;
   }
@@ -321,6 +392,8 @@ export class Jobs extends EventEmitter {
       states[j.state] = (states[j.state] ?? 0) + 1;
     return {
       records: this.records.size,
+      rejected: this.rejected,
+      pendingAdmission: this.pendingAdmission.size,
       historyOnDisk: this.historyCount,
       retainedTerminal: [...this.records.values()].filter((j) =>
         this.terminal(j),
@@ -531,10 +604,14 @@ export class Jobs extends EventEmitter {
         throw Error(
           "Package manager process state must be checked; submit a new command",
         );
+      this.reserve(j);
       j.pauseReason = undefined;
       j.state = "queued";
       j.error = undefined;
       this.requests.delete(id);
+      this.admit(j);
+      this.emit("change", j);
+      return j;
     } else {
       const state = action === "pause" ? "paused" : "cancelled";
       if (action === "pause") j.pauseReason = "user";
@@ -585,31 +662,79 @@ export class Jobs extends EventEmitter {
             return true;
     return false;
   }
+  private transferEndpoints(job: Job) {
+    const endpoints = new Set<string>();
+    for (const source of job.input?.sources ?? []) endpoints.add(source.endpoint);
+    const target = job.input?.target?.endpoint;
+    if (target) endpoints.add(target);
+    return endpoints;
+  }
+  private withinEndpointBudget(job: Job) {
+    const limit = this.capacity.runningTransfersPerEndpoint;
+    if (job.kind !== "transfer" || limit === undefined) return true;
+    const occupied = new Map([...this.transferEndpoints(job)].map((id) => [id, 0]));
+    for (const id of this.running) {
+      const active = this.get(id);
+      if (active.kind !== "transfer") continue;
+      for (const endpoint of this.transferEndpoints(active)) {
+        const count = occupied.get(endpoint);
+        if (count === undefined) continue;
+        if (count + 1 >= limit) return false;
+        occupied.set(endpoint, count + 1);
+      }
+    }
+    return true;
+  }
   private pump() {
     if (this.closed) return;
-    for (const j of this.records.values()) {
+    const laneGroups = new Map<string, Map<string, Job[]>>();
+    for (const job of this.records.values()) {
       if (
-        j.state !== "queued" ||
-        this.running.has(j.id) ||
-        this.executions.has(j.id)
+        job.state !== "queued" ||
+        this.running.has(job.id) ||
+        this.executions.has(job.id) ||
+        this.pendingAdmission.has(job.id)
       )
         continue;
-      const n = [...this.running].filter(
-        (id) => this.get(id).kind === j.kind,
-      ).length;
-      if (
-        n >= (j.kind === "transfer" ? this.transferLimit : 2) ||
-        this.conflict(this.locks.get(j.id) ?? [])
-      )
-        continue;
-      this.running.add(j.id);
-      this.held.set(j.id, this.locks.get(j.id) ?? []);
-      const execution = this.run(j).finally(() => {
-        if (this.executions.get(j.id) === execution)
-          this.executions.delete(j.id);
-        this.pump();
-      });
-      this.executions.set(j.id, execution);
+      let lanes = laneGroups.get(job.kind);
+      if (!lanes) laneGroups.set(job.kind, (lanes = new Map()));
+      const lane = this.lane(job);
+      let list = lanes.get(lane);
+      if (!list) lanes.set(lane, (list = []));
+      list.push(job);
+    }
+    for (const [kind, lanes] of laneGroups) {
+      const keys = [...lanes.keys()];
+      const start =
+        (keys.indexOf(this.lastLane.get(kind) ?? "") + 1) % keys.length;
+      const byTurn = keys.slice(start).concat(keys.slice(0, start));
+      let slots =
+        (kind === "transfer" ? this.transferLimit : 2) -
+        [...this.running].filter((id) => this.get(id).kind === kind).length;
+      while (slots > 0) {
+        let started = false;
+        for (const lane of byTurn) {
+          const list = lanes.get(lane)!;
+          const index = list.findIndex(
+            (j) =>
+              this.withinEndpointBudget(j) && !this.conflict(this.locks.get(j.id) ?? []),
+          );
+          if (index < 0) continue;
+          const [j] = list.splice(index, 1);
+          started = true;
+          this.lastLane.set(kind, lane);
+          this.running.add(j.id);
+          this.held.set(j.id, this.locks.get(j.id) ?? []);
+          const execution = this.run(j).finally(() => {
+            if (this.executions.get(j.id) === execution)
+              this.executions.delete(j.id);
+            this.pump();
+          });
+          this.executions.set(j.id, execution);
+          if (--slots === 0) break;
+        }
+        if (!started) break;
+      }
     }
   }
   private async run(j: Job) {
@@ -741,15 +866,16 @@ export class Jobs extends EventEmitter {
       lifecycleVersion: 1,
     });
     const dirty = this.dirty.get(j.id) ?? new Set<string>();
-    const changes = [...dirty]
-      .map((key) =>
+    const changes = new Map(
+      [...dirty].map((key) => [
+        key,
         JSON.stringify({
           key,
           value: checkpoint[key],
           deleted: !(key in checkpoint),
         }),
-      )
-      .join("\n");
+      ]),
+    );
     dirty.clear();
     const file = completed
         ? path.join(this.historyDir, this.archiveName(j))
@@ -758,16 +884,37 @@ export class Jobs extends EventEmitter {
     this.writes = this.writes
       .catch(() => {})
       .then(async () => {
-        if (!this.inputs.has(j.id) && input !== undefined) {
-          await fs.writeFile(
-            path.join(this.dir, j.id + ".input.json"),
-            JSON.stringify(input),
-            { mode: 0o600 },
-          );
-          this.inputs.add(j.id);
+        const retry = this.checkpointRetries.get(j.id);
+        const pending = retry ?? changes;
+        if (retry) for (const [key, change] of changes) retry.set(key, change);
+        try {
+          if (!this.inputs.has(j.id) && input !== undefined) {
+            await fs.writeFile(
+              path.join(this.dir, j.id + ".input.json"),
+              JSON.stringify(input),
+              { mode: 0o600 },
+            );
+            this.inputs.add(j.id);
+          }
+          if (pending.size && !completed) {
+            const separator = this.separateOnAppend.has(j.id) ? "\n" : "";
+            try {
+              await fs.appendFile(
+                journal,
+                separator + [...pending.values()].join("\n") + "\n",
+                { mode: 0o600 },
+              );
+            } catch (error) {
+              this.separateOnAppend.add(j.id);
+              throw error;
+            }
+            this.checkpointRetries.delete(j.id);
+            this.separateOnAppend.delete(j.id);
+          }
+        } catch (error) {
+          if (pending.size) this.checkpointRetries.set(j.id, pending);
+          throw error;
         }
-        if (changes && !completed)
-          await fs.appendFile(journal, changes + "\n", { mode: 0o600 });
         if (payload !== undefined)
           await fs.writeFile(
             path.join(this.dir, j.id + ".result.json"),
@@ -797,6 +944,8 @@ export class Jobs extends EventEmitter {
             this.transferPages.clear();
           }
           await fs.rm(journal, { force: true });
+          this.checkpointRetries.delete(j.id);
+          this.separateOnAppend.delete(j.id);
           this.dirty.delete(j.id);
           this.inputs.delete(j.id);
         }

@@ -226,11 +226,30 @@
           "minimum": 20,
           "maximum": 1000
         },
+        "workspaceMap.jobQueueLimit": {
+          "type": "integer",
+          "default": 256,
+          "minimum": 1,
+          "description": "Maximum queued jobs per Wayfarer workspace."
+        },
+        "workspaceMap.endpointJobQueueLimit": {
+          "type": "integer",
+          "default": 64,
+          "minimum": 1,
+          "description": "Maximum queued jobs sharing a destination endpoint."
+        },
         "workspaceMap.transferConcurrency": {
           "type": "number",
           "default": 2,
           "minimum": 1,
           "maximum": 8
+        },
+        "workspaceMap.endpointTransferConcurrency": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 8,
+          "description": "Maximum running transfers involving a source or destination endpoint. Zero uses the workspace-wide transfer limit."
         },
         "workspaceMap.monitorPython": {
           "type": "string",
@@ -378,13 +397,16 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test:property": "tsx --test tests/*.property.test.ts",
+    "test:mutation": "stryker run stryker.pressure.config.mjs",
+    "testing": "tsx src/cli/testing.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "bench": "tsx scripts/benchmark.ts",
     "bench:lifecycle": "tsx scripts/benchmark-lifecycle.ts",
     "package": "vsce package --no-dependencies --allow-missing-repository --out artifacts/workspace-map.vsix && node scripts/release-assets.mjs",
     "vscode:prepublish": "npm run build",
-    "test:portable": "tsx --test tests/portable.test.ts tests/monitor.test.ts tests/environments.test.ts tests/storage.test.ts tests/storage-protocol.test.ts tests/pressure.test.ts tests/maintenance.test.ts tests/fleet-performance.test.ts tests/operations.test.ts tests/agent-records.test.ts tests/testing.test.ts"
+    "test:portable": "tsx --test tests/portable.test.ts tests/monitor.test.ts tests/environments.test.ts tests/storage.test.ts tests/storage-protocol.test.ts tests/pressure.test.ts tests/maintenance.test.ts tests/fleet-performance.test.ts tests/operations.test.ts tests/agent-records.test.ts tests/testing.test.ts tests/testing-cli.test.ts tests/pressure.property.test.ts tests/testing-harness.test.ts"
   },
   "dependencies": {
     "@xyflow/react": "^12.10.0",
@@ -397,6 +419,9 @@
     "yaml": "^2.8.1"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/tap-runner": "10.1.1",
+    "@stryker-mutator/typescript-checker": "10.1.1",
     "@types/cross-spawn": "^6.0.6",
     "@types/d3-hierarchy": "^3.1.7",
     "@types/node": "^22.19.0",
@@ -406,6 +431,7 @@
     "@vscode/codicons": "^0.0.38",
     "@vscode/vsce": "^3.7.0",
     "esbuild": "^0.27.0",
+    "fast-check": "4.11.0",
     "prettier": "^3.10.1",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"

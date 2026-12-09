@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
-skill = root / "skills/testing-skill"
+skill = root / ".agents/skills/testing-skill"
 entry = (skill / "SKILL.md").read_text(encoding="utf8")
 manifest = json.loads((skill / "manifest.json").read_text(encoding="utf8"))
 prompts = list(csv.DictReader((skill / "evals/prompts.csv").read_text(encoding="utf-8-sig").splitlines()))

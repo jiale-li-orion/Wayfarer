@@ -1,0 +1,54 @@
+name: Engineering workload
+on:
+  schedule:
+    - cron: '20 18 * * *'
+  pull_request:
+    paths: ['.github/workflows/engineering-nightly.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      mutation:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  workload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: mkdir -p .local/engineering-ci
+      - name: Property and recovery scenarios
+        env:
+          WAYFARER_PROPERTY_RUNS: '5000'
+        run: |
+          set -o pipefail
+          npm run test:property | tee .local/engineering-ci/property.log
+          node --import tsx --test tests/testing-harness.test.ts tests/resume.test.ts tests/core.test.ts | tee .local/engineering-ci/recovery.log
+      - name: Capacity and profiling
+        run: |
+          node testing/profiling/transfer-profile.mjs testing/workloads/local-transfer-queue.json .local/engineering-ci/queue-profile
+          node testing/workloads/sweep.mjs testing/workloads/local-transfer-sustained.json .local/engineering-ci/capacity
+      - name: Mutation search
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.mutation
+        run: |
+          set -o pipefail
+          npm run test:mutation | tee .local/engineering-ci/mutation.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: engineering-workload-${{ github.sha }}
+          path: |
+            .local/engineering-ci/
+            reports/mutation/mutation.json
+          include-hidden-files: true
+          retention-days: 14
+

@@ -46,7 +46,7 @@ export interface ExecResult {
 export interface Endpoint {
   readonly connected?: boolean;
   config: EndpointConfig;
-  call<T = any>(method: string, args?: Record<string, any>): Promise<T>;
+  call<T = any>(method: string, args?: Record<string, any>, signal?: AbortSignal): Promise<T>;
   readInto?(
     path: string,
     buffer: Buffer,

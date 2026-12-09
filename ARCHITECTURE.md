@@ -31,7 +31,7 @@ flowchart LR
 - `src/core/core.ts` 是界面和 Agent 的公共入口；视图、跟随、导航历史由这里维护。目录、任务及 UI 的状态通知独立。
 - `src/core/directories.ts` 保存有界的已知结构，画布游标独立于 Agent／编辑器。收起释放画布游标；缓存保留时间戳。监听只覆盖可见分支和编辑器保留的目录。画布可见性由 Extension Host 维护；隐藏后迟到的 watch 消息继续受可见性约束，编辑器监听独立保留。分页回复交回之前核对请求归属，已收起或被替换的请求关闭游标。
 - `src/adapters/native.ts` 与 `helpers/endpoint.py` 保留文件、目录、链接、特殊节点、无权限结果的身份。游标包含页序号，重复读取最近一页返回同页；客户端之间的扫描相互独立。
-- `src/core/jobs.ts` 持有任务生命周期与重叠路径互斥。参数一次写入，检查点按变更键追加；状态文件原子替换。旧版整份任务记录仍可读取；0.3.0 在 v2 元数据结构中保存 operationId、暂停原因及 lifecycleVersion。
+- `src/core/jobs.ts` 持有任务生命周期与重叠路径互斥。参数一次写入，检查点按变更键追加；状态文件原子替换。追加失败时，本任务保留待写检查点，下一次成功追加按键合并新值。重开后首次追加和短写后的重试都保留独立换行边界。旧版整份任务记录仍可读取；0.3.0 在 v2 元数据结构中保存 operationId、暂停原因及 lifecycleVersion。
 - `src/packages/` 将具体生态能力转成 argv。包命令的 stdin 与助手协议隔离；输出、取消、退出状态由执行端管理。Windows 命令包装器通过 cross-spawn 处理。
 - `src/ui/` 在结构变化时请求布局；任务进度、镜头移动使用各自更新通道。缩小至远景后切换 Canvas，放大恢复完整文件控件。文件手柄与画布平移分别处理。
 - `src/mcp/` 负责窗口会话、IPC 与配置接入。MCP 交接任务 ID，计算与传输继续在 Core 执行。
@@ -76,7 +76,7 @@ Extension Host 的 CPU／RSS 是共享进程数据，日志显式标记 `shared-
 
 `map_diagnostics` 读取内存计数，独立于文件扫描；SSH／WSL 的 `map_resources.transport` 记录控制通道的序列化、解析、发送／接收字节、RPC 累计耗时及待处理数量；`transfer` 返回活动数据助手资源，`lastTransferTransport` 保留刚关闭的数据通道计数。RPC 累计时间包含并行等待，用于分析调用开销；报告中的任务墙钟时间另外记录。包进程资源按 helper 管理的直接子进程采样，Linux 返回 PID、RSS 和 CPU；Windows 返回 PID 与退出状态，由验收进程采样器补充进程资源。
 
-文件传输通过 `Endpoint.openTransfer()` 租用数据通道，同一端点的并行任务共享该通道；每个任务在 `finally` 释放租约，计数归零后助手退出。目录、编辑器和包任务继续使用控制通道。端内移动优先保留原有直接改名路径；跨端传输及复制使用独立数据通道。断开端点会同时关闭两条通道。默认两个并行传输任务，各端的数据助手按需启动；空闲端点维持原有控制连接。
+文件传输通过 `Endpoint.openTransfer()` 租用数据通道，同一端点的并行任务共享该通道；每个任务在 `finally` 释放租约，计数归零后助手退出。目录、编辑器和包任务继续使用控制通道。端内移动优先保留原有直接改名路径；跨端传输及复制使用独立数据通道。断开端点会同时关闭两条通道。默认两个并行传输任务，各端的数据助手按需启动；空闲端点维持原有控制连接。`workspaceMap.endpointTransferConcurrency` 的正整数值限制同一源或目标端点涉及的执行中传输数，值为 0 时使用工作区总并发。任务同一端点只占用一个份额；达到端点限额的作业留在队列里，具备独立端点和空闲份额的作业可以推进。
 
 单目录中已枚举为普通文件且大小至多 256 KiB 的条目，最多四个并行处理。目录、链接、大文件以及恢复的旧清单沿顺序路径处理；目标别名冲突先排空当前批次。任务共用四块 1 MiB 缓冲，分块读写结束即归还；每个文件继续独立校验与记录提交进度。批次失败等待已启动项收束，完成项留在任务记录中。
 
@@ -145,7 +145,7 @@ sequenceDiagram
 - MCP 每进程保持一个恢复线程、一个订阅／请求复用 socket。Linux 使用 inotify 监听注册目录，连接期间阻塞等待 socket 数据；fallback 仅等待连接期间每 5 秒检查。重绑递增 generation，关闭旧 socket，使旧 pending 请求结束；读回复前复核 generation。EOF 关闭连接、watch FD、等待器与线程池。
 - relay 为每个客户端建立有界写队列，慢客户端断线后重新取快照；握手期间事件按任务合并，快照先入队，随后发出积累事件。目录游标跟随 relay 客户端身份，解绑及退出关闭本客户端游标；目录的迟到回复核对同一归属对象后交回。
 - Core 提交先按 operationId 的 SHA-256 定位任务，按规范化参数指纹核对重复调用；活动记录和 history 共同承接收据；operations 中的定长定位记录直接找到归档位置，新增提交沿固定路径查询，历史数量与查询开销分离。任务元数据先持久化再执行；提交回复等待记录写入。客户端确认丢失时先查 `map_operation`，原任务继续运行。包命令沿同一收据返回实际结果，重新执行使用新 operationId。
-- lifecycleVersion=1 的窗口／进程中断传输在启动时接续；网络断线用 `TransportLost` 分支暂停，只对这类任务安排单个恢复等待器并检查所需端点，间隔从 1 秒收敛到 30 秒。主动暂停、主动断开、取消及缺少原因的旧记录分别保留原意。重新执行继续使用既有内容核对、检查点和路径锁。
+- lifecycleVersion=1 的窗口／进程中断传输在启动时接续；网络断线用 `TransportLost` 分支暂停，只对这类任务安排单个恢复等待器，首次检查延迟 1 秒。同一端点实例共享探活和失败后的冷却截止。连续探活失败的退避上限逐次为 2、4、8、16、30 秒，实际等待在对应上限的 80% 到 100% 之间。用单调时钟计算截止，冷却期禁止该恢复路径发起重复探测，到期只允许一个在途探测。探活成功清除冷却状态。健康端点及同一连接上的其他请求独立推进。单次探活 RPC 等待期限为 10 秒，超时释放对应请求 ID 的等待者。探活返回后复核任务仍处于网络暂停。主动暂停与取消撤销等待器，主动断开与缺少原因的旧记录按各自原因保留现状。重新执行继续使用既有内容核对、检查点和路径锁。
 - Transfers 在 finally 归还任务租约及借出的缓冲，Jobs 随后释放路径锁并落盘。取消沿登记的 uncommitted 私有路径清理，保留已提交目标及源处理事实；失败项写入 cleanupPending，归档后仍可通过 `map_jobCleanup` 或任务面板明确重试。
 - `lifecycle.ts` 集中 1.5 秒宽限；Core、Jobs、Endpoint、Bridge 的关闭均可重复等待。宽限结束中止归属进程与悬挂 RPC，再等待 finally 和记录写入；Native 包进程的升级 kill 定时器在进程结束时回收。视图写入串行，关闭时交接最终快照。
 - `map_diagnostics` 增加 Agent 客户端／订阅／pending、客户端游标、runner、日志写入、恢复等待器、传输租约／缓冲及退出阶段；`map_connection` 返回客户端绑定、恢复状态和最新交接快照。编辑器与面板继续各自管理订阅，后台任务使用地图生命周期。
@@ -264,4 +264,8 @@ Transfers 仍拥有业务事务、路径冲突和结果提交。PeerTransfer 由
 
 ## 架构验证
 
-项目验证记录经端点读取。MCP 和资源页共用解析、证据选择和计划预览。界面确认后由后台作业在目标端点运行 argv，记录配置指纹、工作区状态、各步骤退出码和日志。测试取消沿用端点进程生命周期。设计与记录协议见 [架构验证](docs/TESTING_WORKFLOW.md)。
+项目验证记录经端点读取。MCP 和资源页共用解析、证据选择和计划预览。界面确认后由后台作业在目标端点运行 argv，记录配置指纹、工作区状态、各步骤退出码和日志。测试取消沿用端点进程生命周期。端点退出回执提供退出码与日志，结果判定前复核作业取消和步骤单调时钟截止时刻。超时仍在运行的进程沿该端点取消路径回收。设计与记录协议见 [架构验证](docs/TESTING_WORKFLOW.md)。
+
+### Wayfarer job admission
+
+Jobs admits queued work against a workspace limit and a destination-endpoint limit before allocating the job. A duplicate operation reads its original receipt before submitting. The dispatch pump only starts new work after its admission journal write succeeds. Within each job kind, a round-robin visit of eligible destination lanes shares slots, with the pre-existing path conflict lock at actual execution. Queue saturation returns JOB_QUEUE_FULL with its scope and limit, while already admitted work keeps its original receipt.

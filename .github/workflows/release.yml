@@ -3,27 +3,49 @@ on:
   push:
     tags: ['v*']
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  release:
+  evidence:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run package
-      - name: Verify tag and publish assets
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release evidence and main ancestry
+        run: |
+          python3 scripts/check-engineering.py release \
+            --head "$(git rev-parse "$GITHUB_SHA^{commit}")" \
+            --main "$(git rev-parse --verify refs/remotes/origin/main)" \
+            --tag "$GITHUB_REF_NAME"
+  matrix:
+    needs: evidence
+    uses: ./.github/workflows/check.yml
+  workload:
+    needs: evidence
+    uses: ./.github/workflows/engineering-nightly.yml
+  release:
+    needs: [matrix, workload]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: workspace-map-Linux-${{ github.sha }}
+          path: artifacts
+      - name: Verify tested VSIX identity and publish assets
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          node -e 'const p=require("./package.json");if(process.env.GITHUB_REF_NAME!=="v"+p.version)throw Error("Tag must match package version")'
-          gh release create "$GITHUB_REF_NAME" artifacts/workspace-map.vsix artifacts/workspace-map.vsix.sha256 artifacts/release.json scripts/index-workload.py --verify-tag --title "Workspace Map $GITHUB_REF_NAME" --notes-file artifacts/RELEASE.md
+          python3 scripts/verify-vsix.py artifacts/workspace-map.vsix \
+            --commit "$(git rev-parse "$GITHUB_SHA^{commit}")" \
+            --version "${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" artifacts/workspace-map.vsix artifacts/workspace-map.vsix.sha256 artifacts/release.json --verify-tag --title "Workspace Map $GITHUB_REF_NAME" --notes-file artifacts/RELEASE.md

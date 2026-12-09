@@ -1,0 +1,40 @@
+name: Engineering PR
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: engineering-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  evidence:
+    name: Engineering evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read current PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+      - name: Verify tracked evidence
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" = "$EVENT_HEAD"
+          if git cat-file -e "$EVENT_BASE:scripts/check-engineering.py" 2>/dev/null; then
+            git show "$EVENT_BASE:scripts/check-engineering.py" > "$RUNNER_TEMP/check-engineering.py"
+          else
+            git show "$EVENT_HEAD:scripts/check-engineering.py" > "$RUNNER_TEMP/check-engineering.py"
+          fi
+          base=$(git merge-base "$EVENT_BASE" "$EVENT_HEAD")
+          python3 "$RUNNER_TEMP/check-engineering.py" pr --head "$EVENT_HEAD" --base "$base" --pr "$RUNNER_TEMP/pr.json"
+

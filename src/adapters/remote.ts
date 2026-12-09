@@ -196,27 +196,31 @@ export class RemoteEndpoint implements Endpoint {
   async call<T = any>(
     method: string,
     args: Record<string, any> = {},
+    signal?: AbortSignal,
   ): Promise<T> {
-    const result = await this.request<T>(method, args);
+    const result = await this.request<T>(method, args, signal);
     if (method !== "resources") return result;
     const bulk = this.bulk;
+    const transfer = bulk?.connected
+      ? await bulk.request("resources", {}, signal).catch((error) => ({ error: String(error) }))
+      : undefined;
+    signal?.throwIfAborted();
     return {
       ...result,
       transferUsers: this.bulkUsers,
       retiringHelpers: this.retiring.size,
       lastTransferTransport: this.lastTransferTransport,
-      transfer: bulk?.connected
-        ? await bulk
-            .request("resources")
-            .catch((error) => ({ error: String(error) }))
-        : undefined,
+      transfer,
     } as T;
   }
   private async request<T = any>(
     method: string,
     args: Record<string, any> = {},
+    signal?: AbortSignal,
   ): Promise<T> {
+    signal?.throwIfAborted();
     await this.open();
+    signal?.throwIfAborted();
     if (this.closed || !this.child)
       throw new TransportLost("Endpoint connection closed");
     const child = this.child!;
@@ -224,11 +228,18 @@ export class RemoteEndpoint implements Endpoint {
     return new Promise<T>((resolve, reject) => {
       const start = performance.now();
       const frame = JSON.stringify({ id, method, args }) + "\n";
+      signal?.throwIfAborted();
+      const cancel = () => {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.reject(signal?.reason);
+      };
       this.metrics.serializeMs += performance.now() - start;
       this.metrics.sentBytes += Buffer.byteLength(frame);
       this.metrics.calls++;
       this.pending.set(id, {
         resolve: (value) => {
+          signal?.removeEventListener("abort", cancel);
           this.metrics.rpcElapsedMs += performance.now() - start;
           resolve(
             method === "resources"
@@ -240,11 +251,13 @@ export class RemoteEndpoint implements Endpoint {
           );
         },
         reject: (error) => {
+          signal?.removeEventListener("abort", cancel);
           this.metrics.failures++;
           this.metrics.rpcElapsedMs += performance.now() - start;
           reject(error);
         },
       });
+      signal?.addEventListener("abort", cancel, { once: true });
       this.metrics.peakPending = Math.max(
         this.metrics.peakPending,
         this.pending.size,

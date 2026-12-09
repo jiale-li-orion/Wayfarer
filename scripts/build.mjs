@@ -73,9 +73,23 @@ await cp("helpers", "dist/helpers", {
 });
 await cp("scripts/index-workload.py","dist/helpers/index-workload.py");
 await rm("dist/skills", { recursive: true, force: true });
-await cp("skills", "dist/skills", { recursive: true, filter: source =>
-  !source.includes("__pycache__") && !source.endsWith(".pyc")
+await cp(".agents/skills", "dist/skills", { recursive: true, filter: source =>
+  !source.includes("__pycache__") && !source.endsWith(".pyc") && !source.split(/[/\\]/).includes("evals")
 });
+await build({
+  entryPoints: ["src/cli/testing.ts"],
+  outfile: "dist/skills/testing-skill/tooling/scripts/testing.mjs",
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node22",
+  banner: { js: "import { createRequire as wfCreateRequire } from 'node:module'; const require = wfCreateRequire(import.meta.url);" },
+});
+const installedSkill = "dist/skills/testing-skill";
+const installedManifest = JSON.parse(await readFile(installedSkill + "/manifest.json", "utf8"));
+installedManifest.files = installedManifest.files.filter(file=>!file.startsWith("evals/"));
+installedManifest.files.push("tooling/scripts/testing.mjs");
+await writeFile(installedSkill + "/manifest.json", JSON.stringify(installedManifest, null, 2) + "\n");
 const metadata = {
   version: JSON.parse(await readFile("package.json", "utf8")).version,
   commit: execFileSync("git", ["rev-parse", "HEAD"], {

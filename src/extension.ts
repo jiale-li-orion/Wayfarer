@@ -72,10 +72,16 @@ export async function activate(context: vscode.ExtensionContext) {
   // Each instance removes only the record whose name contains its own token.
   const release = () => fs.unlink(ownerFile).catch(() => {});
   const config = vscode.workspace.getConfiguration("workspaceMap");
+  const endpointTransferLimit = config.get<number>("endpointTransferConcurrency", 0);
   const helper = path.join(context.extensionPath, "dist/helpers/endpoint.py");
   const core = new Core(storage, helper, profile, {
     pageSize: config.get<number>("pageSize"),
     transferConcurrency: config.get<number>("transferConcurrency"),
+    jobCapacity: {
+      queued: config.get<number>("jobQueueLimit") ?? 256,
+      queuedPerEndpoint: config.get<number>("endpointJobQueueLimit") ?? 64,
+      ...(endpointTransferLimit > 0 ? { runningTransfersPerEndpoint: endpointTransferLimit } : {}),
+    },
     monitorPython: config.get<string>("monitorPython") || undefined,
     resourceRecordingDirectory:
       config.get<string>("resourceRecordingDirectory") || undefined,

@@ -25,6 +25,7 @@ type FileProgress = {
   committed?: boolean;
   removed?: boolean;
   digest?: string;
+  publishIdentity?: string;
   peer?: boolean;
 };
 async function maybe(e: Endpoint, p: string) {
@@ -192,7 +193,7 @@ export class Transfers {
       }
       if (
         input.mode === "move" &&
-        copied?.committed &&
+        (copied?.committed || copied?.publishIdentity) &&
         !(await maybe(src, source.path))
       ) {
         await this.verifyCommitted(dest, copied);
@@ -329,7 +330,7 @@ export class Transfers {
     try {
       s = await src.call<Entry>("stat", { path: p });
     } catch (error: any) {
-      if (move && saved?.committed && ["ENOENT", 2].includes(error.code)) {
+      if (move && (saved?.committed || saved?.publishIdentity) && ["ENOENT", 2].includes(error.code)) {
         await this.verifyCommitted(dst, saved);
         saved.removed = true;
         await save();
@@ -508,8 +509,14 @@ export class Transfers {
     }
     if (changed(f.source, s))
       throw Error("Source changed; source and partial retained: " + p);
+    let partial = f.committed ? undefined : await maybe(dst, f.partial);
+    if (!f.committed && !partial && f.publishIdentity) {
+      // The filesystem can publish the target before the rename reply arrives.
+      await this.verifyCommitted(dst, f);
+      f.committed = true;
+      await save();
+    }
     if (!f.committed) {
-      let partial = await maybe(dst, f.partial);
       if (!partial && f.offset === 0) {
         await dst.call("write", {
           path: f.partial,
@@ -618,7 +625,8 @@ export class Transfers {
         f.offset += bytes;
         route.relayBytes += bytes;
         ctx.progress({ bytes: ctx.job.bytes + bytes, progress: p });
-        await save();
+        // The last block and the verified publication can share a checkpoint.
+        if (f.offset < s.size) await save();
       }
       ctx.check();
       const [before, after, targetHash] = await timing.measure("verify", () => Promise.all([
@@ -633,23 +641,29 @@ export class Transfers {
         mode: s.mode,
         mtime: s.mtime,
       });
-      await dst.call("rename", { path: f.partial, dest: out, overwrite });
       f.digest = before;
-      f.committed = true;
+      f.publishIdentity = partial.identity;
       await save();
+      ctx.check();
+      await dst.call("rename", { path: f.partial, dest: out, overwrite });
+      f.committed = true;
     }
     if (move) {
       ctx.check();
       if (wasCommitted) await this.verifyCommitted(dst, f);
       await src.call("remove", { path: p, expected: f.source });
       f.removed = true;
-      await save();
     }
+    // A durable publication intent also recovers a move interrupted after source removal.
+    ctx.touch(k);
     ctx.progress({ files: ctx.job.files + 1 });
   }
   private async verifyCommitted(endpoint: Endpoint, f: FileProgress) {
     const target = await endpoint.call<Entry>("stat", { path: f.dest });
-    if (target.kind !== f.source.kind)
+    if (
+      target.kind !== f.source.kind ||
+      (f.publishIdentity && target.identity !== f.publishIdentity)
+    )
       throw Error("Destination changed; source retained");
     if (f.source.kind === "symlink") {
       if (target.target !== f.source.target)
