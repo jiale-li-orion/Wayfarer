@@ -1,6 +1,6 @@
 {
   "version": "0.17.0",
-  "candidate": "e2713c6b99519aae978623cd3b87aaab682c7af7",
+  "candidate": "83d7b9005a8e759e42e460d8b8e7e17d41227596",
   "cases": {
     "a7-s20": {
       "path": "docs/engineering/v0.4-verification.md",
