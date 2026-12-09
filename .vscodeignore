@@ -33,3 +33,5 @@ stryker.pressure.config.mjs
 
 reports/**
 .testing-skill/**
+
+docs/engineering/**

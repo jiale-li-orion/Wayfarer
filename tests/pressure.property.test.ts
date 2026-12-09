@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { pressureSignals } from "../src/shared/pressure";
 
 const propertyOptions = {
-  numRuns: 500,
+  numRuns: process.env.WAYFARER_PROPERTY_RUNS === "5000" ? 5000 : 500,
   seed: 20261209,
 };
 

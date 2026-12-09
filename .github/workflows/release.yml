@@ -8,10 +8,20 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  matrix:
+    uses: ./.github/workflows/check.yml
+  workload:
+    uses: ./.github/workflows/engineering-nightly.yml
   release:
+    needs: [matrix, workload]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release evidence
+        run: python3 scripts/check-engineering.py release --head "$GITHUB_SHA" --tag "$GITHUB_REF_NAME"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
@@ -27,4 +37,4 @@ jobs:
         shell: bash
         run: |
           node -e 'const p=require("./package.json");if(process.env.GITHUB_REF_NAME!=="v"+p.version)throw Error("Tag must match package version")'
-          gh release create "$GITHUB_REF_NAME" artifacts/workspace-map.vsix artifacts/workspace-map.vsix.sha256 artifacts/release.json scripts/index-workload.py --verify-tag --title "Workspace Map $GITHUB_REF_NAME" --notes-file artifacts/RELEASE.md
+          gh release create "$GITHUB_REF_NAME" artifacts/workspace-map.vsix artifacts/workspace-map.vsix.sha256 artifacts/release.json --verify-tag --title "Workspace Map $GITHUB_REF_NAME" --notes-file artifacts/RELEASE.md
