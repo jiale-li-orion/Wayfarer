@@ -892,7 +892,9 @@ test("shared MCP clients fail over together without replaying a mutation", async
 });
 
 test("process loss after publishing file recovers only the recorded destination", { timeout: 30000 }, async () => {
-  for (const change of ["none", "replace", "edit"] as const) {
+  for (const change of ["none", "replace", "edit", "after-unlink"] as const) {
+    const afterUnlink = change === "after-unlink";
+    const replaced = change === "replace" || change === "edit";
     const f = await fixture();
     const name = path.basename(f.input.sources[0].path);
     const destination = path.join(f.target, name);
@@ -907,18 +909,19 @@ test("process loss after publishing file recovers only the recorded destination"
         const { Core } = require("./src/core/core.ts");
         const { Profiler } = require("./src/core/log.ts");
         (async () => {
-          const [source, target, storage, args] = process.argv.slice(1);
+          const [source, target, storage, args, phase] = process.argv.slice(1);
           const core = new Core(storage, "helpers/endpoint.py", new Profiler(() => {}));
           await core.init([
             { id: "source", kind: "local", name: "source", root: source },
             { id: "target", kind: "local", name: "target", root: target },
           ]);
-          const endpoint = core.endpoints.get("target");
+          const afterUnlink = phase === "after-unlink";
+          const endpoint = core.endpoints.get(afterUnlink ? "source" : "target");
           const call = endpoint.call.bind(endpoint);
           endpoint.call = async (method, args) => {
             const result = await call(method, args);
-            if (method === "rename" && args.path.endsWith(".partial")) {
-              process.stdout.write("published " + result + "\\n");
+            if ((afterUnlink && method === "remove") || (method === "rename" && args.path.endsWith(".partial"))) {
+              process.stdout.write("filesystem step complete\\n");
               await new Promise(() => {});
             }
             return result;
@@ -929,18 +932,18 @@ test("process loss after publishing file recovers only the recorded destination"
       `;
       const input = { ...f.input, operationId: "crash-at-publication" };
       child = spawn(process.execPath,
-        ["--import", "tsx", "-e", code, f.source, f.target, f.storage, JSON.stringify(input)],
+        ["--import", "tsx", "-e", code, f.source, f.target, f.storage, JSON.stringify(input), change],
         { stdio: ["pipe", "pipe", "pipe"] });
       childDone = new Promise((resolve) => child!.once("close", resolve));
       let output = "", errors = "";
       child.stdout!.on("data", (chunk) => { output += chunk; });
       child.stderr!.on("data", (chunk) => { errors += chunk; });
-      await until(() => output.includes("published true") || child!.exitCode !== null, Boolean);
-      assert.match(output, /published true/, errors);
+      await until(() => output.includes("filesystem step complete") || child!.exitCode !== null, Boolean);
+      assert.match(output, /filesystem step complete/, errors);
       assert.deepEqual(await fs.readdir(f.target), [name]);
       assert.equal(createHash("sha256").update(await fs.readFile(destination)).digest("hex"), expectedHash);
-      const sourceBefore = await fs.readFile(f.input.sources[0].path);
-      assert.deepEqual(sourceBefore, content);
+      if (afterUnlink) await assert.rejects(fs.stat(f.input.sources[0].path), { code: "ENOENT" });
+      else assert.deepEqual(await fs.readFile(f.input.sources[0].path), content);
       child.kill("SIGKILL");
       await childDone;
 
@@ -956,8 +959,8 @@ test("process loss after publishing file recovers only the recorded destination"
       const retry = await core.dispatch("transfer", input);
       assert.equal(retry.id, receipt.id);
       const result = await done(core, receipt.id);
-      assert.equal(result.state, change === "none" ? "completed" : "failed", result.error);
-      if (change === "none") await assert.rejects(fs.stat(f.input.sources[0].path), { code: "ENOENT" });
+      assert.equal(result.state, replaced ? "failed" : "completed", result.error);
+      if (!replaced) await assert.rejects(fs.stat(f.input.sources[0].path), { code: "ENOENT" });
       else {
         assert.match(result.error ?? "", /Destination changed/);
         assert.deepEqual(await fs.readFile(f.input.sources[0].path), content);

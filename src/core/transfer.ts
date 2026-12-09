@@ -193,7 +193,7 @@ export class Transfers {
       }
       if (
         input.mode === "move" &&
-        copied?.committed &&
+        (copied?.committed || copied?.publishIdentity) &&
         !(await maybe(src, source.path))
       ) {
         await this.verifyCommitted(dest, copied);
@@ -330,7 +330,7 @@ export class Transfers {
     try {
       s = await src.call<Entry>("stat", { path: p });
     } catch (error: any) {
-      if (move && saved?.committed && ["ENOENT", 2].includes(error.code)) {
+      if (move && (saved?.committed || saved?.publishIdentity) && ["ENOENT", 2].includes(error.code)) {
         await this.verifyCommitted(dst, saved);
         saved.removed = true;
         await save();
@@ -512,7 +512,7 @@ export class Transfers {
     let partial = f.committed ? undefined : await maybe(dst, f.partial);
     if (!f.committed && !partial && f.publishIdentity) {
       // The filesystem can publish the target before the rename reply arrives.
-      await this.verifyCommitted(dst, f, f.publishIdentity);
+      await this.verifyCommitted(dst, f);
       f.committed = true;
       await save();
     }
@@ -647,20 +647,23 @@ export class Transfers {
       ctx.check();
       await dst.call("rename", { path: f.partial, dest: out, overwrite });
       f.committed = true;
-      await save();
     }
     if (move) {
       ctx.check();
       if (wasCommitted) await this.verifyCommitted(dst, f);
       await src.call("remove", { path: p, expected: f.source });
       f.removed = true;
-      await save();
     }
+    // A durable publication intent also recovers a move interrupted after source removal.
+    ctx.touch(k);
     ctx.progress({ files: ctx.job.files + 1 });
   }
-  private async verifyCommitted(endpoint: Endpoint, f: FileProgress, identity?: string) {
+  private async verifyCommitted(endpoint: Endpoint, f: FileProgress) {
     const target = await endpoint.call<Entry>("stat", { path: f.dest });
-    if (target.kind !== f.source.kind || (identity && target.identity !== identity))
+    if (
+      target.kind !== f.source.kind ||
+      (f.publishIdentity && target.identity !== f.publishIdentity)
+    )
       throw Error("Destination changed; source retained");
     if (f.source.kind === "symlink") {
       if (target.target !== f.source.target)

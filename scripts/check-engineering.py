@@ -14,7 +14,7 @@ SECTIONS = (
 )
 CORE = re.compile(
     r"^((src/core/(core|jobs|lifecycle|operations|peerTransfer|transfer)\.ts)$|"
-    r"src/(mcp|endpoints)/|helpers/endpoint\.py$)"
+    r"src/(mcp|adapters)/|helpers/endpoint\.py$)"
 )
 PERFORMANCE = re.compile(r"^(testing/(profiling|workloads)/|docs/engineering/benchmark/|(?:PERFORMANCE\.md|docs/performance-data/))")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -127,7 +127,7 @@ def check_pr(args):
     if not ancestor(candidate, head):
         raise ValueError("evidence candidate must be in PR history")
     uncovered = git("diff", "--name-only", "-z", candidate, head).decode().split("\0")
-    if any(path.startswith(("src/", "helpers/", "tests/", "testing/", ".agents/"))
+    if any(path.startswith(("src/", "helpers/", "tests/", "testing/", ".agents/", "scripts/", "package"))
            and not path.startswith("testing/reports/") for path in uncovered):
         raise ValueError("evidence candidate predates changes to implementation or validation")
     for label in ("test", "benchmark", "architecture", "criticalPath"):

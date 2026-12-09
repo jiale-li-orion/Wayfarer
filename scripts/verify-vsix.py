@@ -21,11 +21,11 @@ with ZipFile(file) as archive:
         assert not name.startswith((
             "extension/testing/", "extension/tests/", "extension/node_modules/",
             "extension/.local/", "extension/engineering/", "extension/.agents/",
-            "extension/reports/", "extension/.testing-skill/",
+            "extension/reports/", "extension/.testing-skill/", "extension/docs/engineering/",
             "extension/stryker.pressure.config.mjs", skill + "evals/",
         )), f"Dev file in normal VSIX: {name}"
         assert not any(part in {"__pycache__", ".stryker-tmp"} for part in PurePosixPath(name).parts)
-        assert not name.endswith((".cpuprofile", ".heapprofile", ".pstats"))
+        assert not name.endswith((".cpuprofile", ".cpuprofile.gz", ".heapprofile", ".pstats"))
     manifest = json.loads(archive.read(skill + "manifest.json"))
     published = {name[len(skill):] for name in names if name.startswith(skill) and not name.endswith("/")}
     assert set(manifest["files"]) == published - {"manifest.json"}, "Skill manifest differs from runtime payload"
