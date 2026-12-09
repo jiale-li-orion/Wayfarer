@@ -11,3 +11,14 @@ python3 testing/profiling/a7_asset_baseline.py \
 ```
 
 The default input is a generated release fixture with a same-size changed-asset negative control. An authorized configuration can be specified with `--config`; that path and its weights are read without staging or modifying the deployment. Run actual Actor startup and model request measurement separately under the workload owner's resource budget. For S20 use the provider's published per-role asset metrics rather than infer reuse from omission of reads.
+
+## Wayfarer transfer process
+
+```sh
+node testing/profiling/transfer-profile.mjs \
+  testing/workloads/local-transfer-sustained.json .local/v04/transfer-profile --syscalls
+```
+
+The runner writes Node CPU samples, sampled heap allocations, a summary by frame and stack, and the workload report. CPU samples cover the subprocess, including fixture setup and cleanup. Inclusive stacks overlap their descendants. The workload report's elapsed window covers offered requests through job and integrity checks. Heap sampling measures JavaScript allocation samples, while peak RSS includes native memory.
+
+On Linux, `--syscalls` adds a separate strace aggregate and its own workload report. The syscall wall spans include time blocked or descheduled in each syscall. Overlapping thread spans are added. Filesystem syscall time is distinct from device service time, and futex time includes idle workers. Use the shared-source versus distinct-source queue measurements to attribute the path-lock effect.

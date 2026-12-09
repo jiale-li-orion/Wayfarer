@@ -35,7 +35,7 @@ jobs:
           node --import tsx --test tests/testing-harness.test.ts tests/resume.test.ts tests/core.test.ts | tee .local/engineering-ci/recovery.log
       - name: Capacity and profiling
         run: |
-          node --cpu-prof --cpu-prof-dir=.local/engineering-ci --import tsx testing/workloads/transfer.ts testing/workloads/local-transfer-queue.json .local/engineering-ci/queue.json
+          node testing/profiling/transfer-profile.mjs testing/workloads/local-transfer-queue.json .local/engineering-ci/queue-profile
           node testing/workloads/sweep.mjs testing/workloads/local-transfer-sustained.json .local/engineering-ci/capacity
       - name: Mutation search
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || inputs.mutation

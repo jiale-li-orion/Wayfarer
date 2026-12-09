@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import cProfile
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -52,7 +53,7 @@ def measure(label, asset_root, output):
             output.append(row)
 
 
-def verify(inference, config_path, profiler):
+def verify(inference, config_path, profiler, *, fixture_asset=None):
     sys.path.insert(0, str(inference / "algorithms/a7-fusion/src"))
     sys.path.insert(0, str(inference))
     from a7_fusion import CALCULATION_PARAMETERS
@@ -84,7 +85,52 @@ def verify(inference, config_path, profiler):
                 catalog.get("benchmark-a7")
     finally:
         profiler.disable()
-    return rows
+    controls = {}
+    if fixture_asset is not None:
+        asset_stat = fixture_asset.stat()
+        original_version = catalog.get("benchmark-a7")["configurationVersion"]
+        fixture_asset.write_bytes(b"\x00" * asset_stat.st_size)
+        os.utime(fixture_asset, ns=(asset_stat.st_atime_ns, asset_stat.st_mtime_ns))
+        # Legacy catalog gates identify the configured version from paths and metadata.
+        # Actual weight contents are independently verified at admission and actor load.
+        controls["same_size_and_mtime_catalog_retains_version"] = (
+            catalog.get("benchmark-a7")["configurationVersion"] == original_version
+        )
+        for label, check in (
+            ("node", lambda: bind_profile(release, profile, {ROLE: str(root)})),
+            ("actor", lambda: configuration(config_path, verify_contents=True)),
+        ):
+            try:
+                check()
+            except ValueError as error:
+                if str(error) != "A7_ASSET_CONTENT_CHANGED":
+                    raise
+                controls[label + "_rejects_content_replacement"] = True
+            else:
+                raise AssertionError(label + " accepted changed bytes")
+
+        manifest = root / "asset-manifest.json"
+        updated_manifest = json.loads(manifest.read_bytes())
+        updated_manifest["files"][0]["sha256"] = hashlib.sha256(fixture_asset.read_bytes()).hexdigest()
+        manifest.write_text(json.dumps(updated_manifest))
+        config = json.loads(config_path.read_bytes())
+        config["assetManifestSha256"] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        config_path.write_text(json.dumps(config))
+        try:
+            catalog.get("benchmark-a7")
+        except ValueError as error:
+            if str(error) != "RUNTIME_CONFIGURATION_CHANGED":
+                raise
+            controls["old_catalog_rejects_new_manifest"] = True
+        else:
+            raise AssertionError("old catalog accepted the new manifest")
+        rebound = LocalCatalog({"benchmark-a7": profile}).get("benchmark-a7")
+        controls["new_manifest_has_new_configuration_version"] = (
+            rebound["configurationVersion"] != original_version
+        )
+        if not controls["new_manifest_has_new_configuration_version"]:
+            raise AssertionError("configuration version failed to bind the new manifest")
+    return rows, controls
 
 
 def suite(args):
@@ -94,7 +140,7 @@ def suite(args):
 
     profiler = cProfile.Profile()
     if args.config:
-        rows = verify(args.inference_root, args.config.resolve(strict=True), profiler)
+        rows, _ = verify(args.inference_root, args.config.resolve(strict=True), profiler)
         result = {"fixture": False, "stages": rows}
     else:
         with tempfile.TemporaryDirectory(prefix="wf-a7-verify-") as tmp:
@@ -113,18 +159,13 @@ def suite(args):
                     "schemaVersion": 1, "device": "cuda:0", "dtype": "float32", "assetRoot": str(root),
                     "assetManifestSha256": sha256(manifest.read_bytes()).hexdigest(),
                 }))
-                rows = verify(args.inference_root, config, profiler)
                 size = asset.stat().st_size
-                from a7_fusion.assets import configuration
-                asset.write_bytes(b"\x00" * size)
-                try:
-                    configuration(config, verify_contents=True)
-                except ValueError as error:
-                    if str(error) != "A7_ASSET_CONTENT_CHANGED":
-                        raise
-                else:
-                    raise AssertionError("A7 accepted the changed asset")
-        result = {"fixture": True, "payload_bytes": size, "stages": rows, "changed_content_rejected": True}
+                rows, controls = verify(args.inference_root, config, profiler, fixture_asset=asset)
+        result = {
+            "fixture": True, "payload_bytes": size, "stages": rows,
+            "changed_content_rejected": controls["actor_rejects_content_replacement"],
+            "controls": controls,
+        }
     args.profile.parent.mkdir(parents=True, exist_ok=True)
     profiler.dump_stats(args.profile)
     with args.output.open("x", encoding="utf-8") as stream:
