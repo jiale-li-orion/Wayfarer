@@ -146,6 +146,8 @@ export class Jobs extends EventEmitter {
   >();
   private transferKinds = new Map<string, string | null>();
   private readonly recentLimit = 100;
+  private readonly checkpointRetries = new Map<string, Map<string, string>>();
+  private readonly separateOnAppend = new Set<string>();
   private terminal(j: Pick<Job, "state">) {
     return j.state === "completed" || j.state === "cancelled";
   }
@@ -225,10 +227,13 @@ export class Jobs extends EventEmitter {
                 () => false,
               )
             ) {
+              // A prior writer may have stopped before the final newline.
+              this.separateOnAppend.add(j.id);
               for await (const line of createInterface({
                 input: createReadStream(journal),
                 crlfDelay: Infinity,
               })) {
+                if (!line) continue;
                 try {
                   const update = JSON.parse(line);
                   if (update.deleted) delete j.checkpoint[update.key];
@@ -833,15 +838,16 @@ export class Jobs extends EventEmitter {
       lifecycleVersion: 1,
     });
     const dirty = this.dirty.get(j.id) ?? new Set<string>();
-    const changes = [...dirty]
-      .map((key) =>
+    const changes = new Map(
+      [...dirty].map((key) => [
+        key,
         JSON.stringify({
           key,
           value: checkpoint[key],
           deleted: !(key in checkpoint),
         }),
-      )
-      .join("\n");
+      ]),
+    );
     dirty.clear();
     const file = completed
         ? path.join(this.historyDir, this.archiveName(j))
@@ -850,16 +856,37 @@ export class Jobs extends EventEmitter {
     this.writes = this.writes
       .catch(() => {})
       .then(async () => {
-        if (!this.inputs.has(j.id) && input !== undefined) {
-          await fs.writeFile(
-            path.join(this.dir, j.id + ".input.json"),
-            JSON.stringify(input),
-            { mode: 0o600 },
-          );
-          this.inputs.add(j.id);
+        const retry = this.checkpointRetries.get(j.id);
+        const pending = retry ?? changes;
+        if (retry) for (const [key, change] of changes) retry.set(key, change);
+        try {
+          if (!this.inputs.has(j.id) && input !== undefined) {
+            await fs.writeFile(
+              path.join(this.dir, j.id + ".input.json"),
+              JSON.stringify(input),
+              { mode: 0o600 },
+            );
+            this.inputs.add(j.id);
+          }
+          if (pending.size && !completed) {
+            const separator = this.separateOnAppend.has(j.id) ? "\n" : "";
+            try {
+              await fs.appendFile(
+                journal,
+                separator + [...pending.values()].join("\n") + "\n",
+                { mode: 0o600 },
+              );
+            } catch (error) {
+              this.separateOnAppend.add(j.id);
+              throw error;
+            }
+            this.checkpointRetries.delete(j.id);
+            this.separateOnAppend.delete(j.id);
+          }
+        } catch (error) {
+          if (pending.size) this.checkpointRetries.set(j.id, pending);
+          throw error;
         }
-        if (changes && !completed)
-          await fs.appendFile(journal, changes + "\n", { mode: 0o600 });
         if (payload !== undefined)
           await fs.writeFile(
             path.join(this.dir, j.id + ".result.json"),
@@ -889,6 +916,8 @@ export class Jobs extends EventEmitter {
             this.transferPages.clear();
           }
           await fs.rm(journal, { force: true });
+          this.checkpointRetries.delete(j.id);
+          this.separateOnAppend.delete(j.id);
           this.dirty.delete(j.id);
           this.inputs.delete(j.id);
         }

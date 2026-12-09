@@ -979,3 +979,93 @@ test("process loss after publishing file recovers only the recorded destination"
     }
   }
 });
+
+test("a torn publication checkpoint survives ENOSPC and resumes after restart", { timeout: 10000 }, async (t) => {
+  const f = await fixture();
+  let core = await f.open();
+  const source = f.input.sources[0].path;
+  const dest = path.join(f.target, path.basename(source));
+  const bytes = Buffer.alloc(5 * 1048576, 17);
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const waitForState = (instance: Core, ...states: string[]) =>
+    new Promise<string>((resolve) => {
+      const changed = (job: { state: string }) => {
+        if (!states.includes(job.state)) return;
+        instance.jobs.off("change", changed);
+        resolve(job.state);
+      };
+      instance.jobs.on("change", changed);
+    });
+  try {
+    await fs.writeFile(source, bytes);
+    const append = fs.appendFile;
+    let shortWrites = 0;
+    t.mock.method(fs, "appendFile", async (...args: Parameters<typeof append>) => {
+      const [file, data, options] = args;
+      const line = String(data);
+      if (
+        shortWrites === 0 &&
+        typeof file === "string" &&
+        file.startsWith(f.storage + path.sep) &&
+        file.endsWith(".checkpoint.jsonl") &&
+        line.includes('"publishIdentity"')
+      ) {
+        shortWrites++;
+        await append(file, line.slice(0, line.indexOf('"publishIdentity"') + 8), options);
+        throw Object.assign(Error("ENOSPC after writing a partial checkpoint"), { code: "ENOSPC" });
+      }
+      return append(...args);
+    });
+    const failed = waitForState(core, "failed");
+    const input = { ...f.input, operationId: "enospc-before-publication" };
+    const job = await core.dispatch("transfer", input);
+    await failed;
+    assert.equal(shortWrites, 1);
+    assert.match(core.jobs.get(job.id).error ?? "", /ENOSPC/);
+    await assert.rejects(fs.stat(dest), { code: "ENOENT" });
+    assert.deepEqual(await fs.readFile(source), bytes);
+    assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+
+    await core.dispose();
+    t.mock.restoreAll();
+    const checkpointFile = path.join(f.storage, "jobs", job.id + ".checkpoint.jsonl");
+    const closedJournal = await fs.readFile(checkpointFile, "utf8");
+    if (closedJournal.endsWith("\n"))
+      // A restart must also handle a complete record whose final newline was torn.
+      await fs.writeFile(checkpointFile, closedJournal.slice(0, -1));
+    core = await f.open();
+    const receipt = await core.dispatch("operation", { operationId: input.operationId });
+    assert.equal(receipt.id, job.id);
+    const persisted = core.jobs.get(job.id).checkpoint["source:" + source];
+    assert.equal(persisted.offset, bytes.length, "restart must retain the verified prefix");
+    assert.equal(persisted.digest, digest);
+    assert.ok(persisted.publishIdentity, "restart must retain the publication identity");
+
+    const target = core.endpoints.get("target");
+    const call = target.call.bind(target);
+    let verifiedBeforeRename = false;
+    target.call = async (method, args) => {
+      if (method === "rename") {
+        const lines = (await fs.readFile(checkpointFile, "utf8")).trimEnd().split("\n");
+        const latest = JSON.parse(lines.at(-1)!);
+        assert.equal(latest.value.digest, digest);
+        assert.equal(latest.value.publishIdentity, persisted.publishIdentity);
+        verifiedBeforeRename = true;
+      }
+      return call(method, args);
+    };
+    const completion = waitForState(core, "completed", "failed");
+    await core.dispatch("jobControl", { id: job.id, action: "resume" });
+    assert.equal(await completion, "completed", core.jobs.get(job.id).error);
+    assert.ok(verifiedBeforeRename);
+    await assert.rejects(fs.stat(source), { code: "ENOENT" });
+    assert.equal(createHash("sha256").update(await fs.readFile(dest)).digest("hex"), digest);
+    assert.deepEqual(await fs.readdir(f.target), [path.basename(dest)]);
+    assert.equal((await core.dispatch("transfer", input)).id, job.id);
+    assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+  } finally {
+    t.mock.restoreAll();
+    await core.dispose();
+    await f.dispose();
+  }
+});
