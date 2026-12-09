@@ -20,17 +20,25 @@
 
 ### Architecture Review
 
+详见[架构路径、状态权威和迁移证据](architecture-review.md)。
+
 架构调整关联经评审的设计稿，写清入口、状态、资源所有权、依赖、升级与退役策略。队列、存储、协议及外部服务变化说明请求与任务的失败语义。评审者必须能沿图走到代码、设计契约和可观察状态。
 
 ### Core Refactor Review
+
+详见[核心调用方、持久数据兼容和 Function Removal Audit](core-refactor-review.md)。
 
 Jobs、传输/持久化、文件系统/SSH 边界、MCP 兼容与用户可见状态属于 Wayfarer 核心。相关实现开始前，提交带基线与回滚策略的 **Design Proposal**，记录独立评审者及审查通过的版本。实现变超出批准的路径、状态迁移或数据协议时，更新设计重新审查。功能移除说明兼容何时结束、旧数据/命令还有哪些调用。
 
 ### Performance Review
 
+详见[基线 Profile、干预因果和前后对照](performance-review.md)。
+
 执行 **Profile First**。PR 携带真实 workload 定义、基线 Profile 和瓶颈定位。随后附同条件的 After Profile 以及功能、资源和容量回归。记复现命令、采样成本、配置、数据量、样本数、尾延迟和吞吐。CPU、锁、IO、分配、RSS、排队指标说明采集口径和缺测。报告同时展示高风险分组的变化，避免总体变快遮住局部退化。注明“哪一项干预改变了哪一段实际开销”，无法隔离变量时缩小归因。
 
 ### Benchmark Review
+
+详见[输入/分母校验、比较有效性和复现](benchmark-review.md)。
 
 Benchmark 的输入、标签、seed、数据版本、依赖、warm/cold 和时间窗口可复现。审查负载是否符合目标系统、样本可解性、判据独立性与评分分母。对照同时记录主要分桶及样本数。报告及 Profile 每一项链接实际产物和摘要。评估器变化一并重放已知错误/通过对照。涉及真实数据或模型输出时按项目归属存放，PR 保留脱敏摘要。
 
