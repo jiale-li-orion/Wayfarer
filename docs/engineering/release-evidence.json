@@ -1,30 +1,30 @@
 {
   "version": "0.17.0",
-  "candidate": "68c0bee2d0911c276545239da6e878b7686157d3",
+  "candidate": "83e4877db88f8a1c4b92c315001155d78b85d200",
   "cases": {
     "a7-s20": {
       "path": "docs/engineering/v0.4-verification.md",
-      "sha256": "a1138b3ed1b19c9d238e53fb5376dc48a00381bd8fe8a68fa9391ac55e6c8e6d",
+      "sha256": "e0afa5123709f731ced7805f5b9f75fbb62294310673f6d97fd75dc5283c3318",
       "outcome": "pending",
       "reason": "S20 冷暖对照已通过，A7 受控资产及实际冷暖启动待验"
     },
     "scheduler": {
       "path": "docs/engineering/v0.4-verification.md",
-      "sha256": "a1138b3ed1b19c9d238e53fb5376dc48a00381bd8fe8a68fa9391ac55e6c8e6d",
+      "sha256": "e0afa5123709f731ced7805f5b9f75fbb62294310673f6d97fd75dc5283c3318",
       "outcome": "pass"
     },
     "transfer-persistence": {
       "path": "docs/engineering/v0.4-verification.md",
-      "sha256": "a1138b3ed1b19c9d238e53fb5376dc48a00381bd8fe8a68fa9391ac55e6c8e6d",
+      "sha256": "e0afa5123709f731ced7805f5b9f75fbb62294310673f6d97fd75dc5283c3318",
       "outcome": "pass"
     }
   },
   "capacityPerformance": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "a1138b3ed1b19c9d238e53fb5376dc48a00381bd8fe8a68fa9391ac55e6c8e6d"
+    "sha256": "e0afa5123709f731ced7805f5b9f75fbb62294310673f6d97fd75dc5283c3318"
   },
   "liveAcceptance": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "a1138b3ed1b19c9d238e53fb5376dc48a00381bd8fe8a68fa9391ac55e6c8e6d"
+    "sha256": "e0afa5123709f731ced7805f5b9f75fbb62294310673f6d97fd75dc5283c3318"
   }
 }
