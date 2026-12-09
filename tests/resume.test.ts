@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -1182,6 +1183,14 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
       };
       core.jobs.on("change", changed);
     });
+    let time = 0;
+    t.mock.method(performance, "now", () => time);
+    const jitter = fc.sample(fc.integer({ min: 0, max: 3 }), { seed: 1423, numRuns: 7 });
+    t.mock.method(Math, "random", () => {
+      const sample = jitter.shift();
+      assert.notEqual(sample, undefined, "probe exceeded the seeded recovery schedule");
+      return sample! / 4;
+    });
     t.mock.timers.enable({ apis: ["setTimeout"] });
     t.mock.method(AbortSignal, "timeout", (ms: number) => {
       const controller = new AbortController();
@@ -1192,6 +1201,7 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
     const job = await core.dispatch("transfer", f.input);
     await paused;
     const advance = async (ms: number) => {
+      time += ms;
       t.mock.timers.tick(ms);
       await new Promise<void>((resolve) => setImmediate(resolve));
     };
@@ -1205,12 +1215,12 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
     await advance(1);
     assert.equal(expired, true);
     assert.equal(core.jobs.get(job.id).pauseReason, "network");
-    await advance(1999);
+    await advance(1799);
     assert.equal(probeCount, 1);
     await advance(1);
     assert.equal(probeCount, 2);
     let expectedProbes = 2;
-    for (const delay of [4000, 8000, 16000, 30000, 30000]) {
+    for (const delay of [3400, 6400, 15200, 28500, 25500]) {
       await advance(delay - 1);
       assert.equal(probeCount, expectedProbes);
       await advance(1);
@@ -1229,6 +1239,7 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
     assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
   } finally {
     t.mock.timers.reset();
+    t.mock.restoreAll();
     await core.dispose();
     await f.dispose();
   }
@@ -1239,8 +1250,8 @@ test("recovering transfers share an endpoint probe without blocking a healthy ro
   const core = await f.open();
   const probe = new Barrier();
   try {
-    const work = ["hot-one.bin", "hot-two.bin", "healthy.bin"].map((name) => path.join(f.source, name));
-    const [first, second, healthy] = work;
+    const work = ["hot-one.bin", "hot-two.bin", "healthy.bin", "late.bin"].map((name) => path.join(f.source, name));
+    const [first, second, healthy, late] = work;
     const healthyDir = path.join(f.root, "healthy");
     await fs.mkdir(healthyDir);
     core.endpoints.add({ id: "healthy", kind: "local", name: "healthy", root: healthyDir });
@@ -1249,7 +1260,7 @@ test("recovering transfers share an endpoint probe without blocking a healthy ro
 
     const source = core.endpoints.get("source");
     const read = source.readInto!.bind(source);
-    const interruptions = new Set([first, second]);
+    const interruptions = new Set([first, second, late]);
     source.readInto = async (...args) => {
       if (interruptions.delete(args[0])) throw new TransportLost("fixture network loss");
       return read(...args);
@@ -1288,41 +1299,56 @@ test("recovering transfers share an endpoint probe without blocking a healthy ro
       core.jobs.on("change", listener);
     });
 
+    let time = 0;
+    t.mock.method(performance, "now", () => time);
+    t.mock.method(Math, "random", () => 0.75);
     t.mock.timers.enable({ apis: ["setTimeout"] });
+    const advance = async (ms: number) => {
+      time += ms;
+      t.mock.timers.tick(ms);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    };
     const hotA = await transfer(first);
     const hotB = await transfer(second);
     await Promise.all([atState(hotA.id, "paused"), atState(hotB.id, "paused")]);
-    t.mock.timers.tick(1000);
+    await advance(1000);
     await probe.arrived;
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(targetProbes, 1, "one endpoint needs only one in-flight recovery probe");
-
-    const healthyJob = await transfer(healthy, "healthy", healthyDir);
-    await atState(healthyJob.id, "completed");
-    assert.deepEqual(await fs.readFile(path.join(healthyDir, "healthy.bin")), Buffer.alloc(1024, 19));
-    assert.equal(core.jobs.get(hotB.id).pauseReason, "network");
 
     await core.dispatch("jobControl", { id: hotA.id, action: "cancel" });
     await atState(hotA.id, "cancelled");
     probe.release();
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(core.jobs.get(hotB.id).pauseReason, "network");
-    t.mock.timers.tick(1999);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(targetProbes, 1);
+    const healthyJob = await transfer(healthy, "healthy", healthyDir);
+    await atState(healthyJob.id, "completed");
+    assert.deepEqual(await fs.readFile(path.join(healthyDir, "healthy.bin")), Buffer.alloc(1024, 19));
+    assert.equal(core.jobs.get(hotB.id).pauseReason, "network");
+
+    const lateJob = await transfer(late);
+    await atState(lateJob.id, "paused");
+    await advance(1000);
+    assert.equal(targetProbes, 1, "a job that pauses later must respect the endpoint cooldown");
+    await advance(899);
+    assert.equal(targetProbes, 1, "recover just after the jittered 1900 ms cooldown");
     endpointReady = true;
-    t.mock.timers.tick(1);
-    await atState(hotB.id, "completed");
-    assert.equal(targetProbes, 2);
+    await advance(1);
+    await Promise.all([atState(hotB.id, "completed"), atState(lateJob.id, "completed")]);
+    assert.equal(targetProbes, 2, "only one probe may run when the endpoint cooldown expires");
     assert.equal(core.jobs.get(hotA.id).state, "cancelled");
     assert.deepEqual(await fs.readFile(first), Buffer.alloc(1024, 17));
     assert.deepEqual(await fs.readFile(path.join(f.target, "hot-two.bin")), Buffer.alloc(1024, 18));
-    assert.deepEqual(await fs.readdir(f.target), ["hot-two.bin"]);
+    assert.deepEqual(await fs.readFile(path.join(f.target, "late.bin")), Buffer.alloc(1024, 20));
+    await assert.rejects(fs.stat(second), { code: "ENOENT" });
+    await assert.rejects(fs.stat(late), { code: "ENOENT" });
+    assert.deepEqual((await fs.readdir(f.target)).sort(), ["hot-two.bin", "late.bin"]);
     assert.equal((await core.dispatch("diagnostics", {})).lifecycle.recoveryWaiters, 0);
     assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
   } finally {
     probe.release();
     t.mock.timers.reset();
+    t.mock.restoreAll();
     await core.dispose();
     await f.dispose();
   }

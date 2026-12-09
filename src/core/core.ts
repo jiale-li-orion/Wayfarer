@@ -63,17 +63,33 @@ export class Core extends EventEmitter {
   private navigationRevision = 0;
   private closing?: Promise<void>;
   private recovery = new Map<string, NodeJS.Timeout>();
-  private readonly recoveryProbes = new WeakMap<Endpoint, Promise<unknown>>();
+  private readonly recoveryProbes = new WeakMap<Endpoint, {
+    backoffMs: number;
+    retryAt: number;
+    pending?: Promise<number | undefined>;
+  }>();
   private clients = new Set<string>();
   private stage = "running";
-  private probeRecovery(endpoint: Endpoint) {
-    const existing = this.recoveryProbes.get(endpoint);
-    if (existing) return existing;
-    const probe = endpoint
-      .call("info", {}, AbortSignal.timeout(10_000))
-      .finally(() => this.recoveryProbes.delete(endpoint));
-    this.recoveryProbes.set(endpoint, probe);
-    return probe;
+  private probeRecovery(endpoint: Endpoint): Promise<number | undefined> {
+    const state = this.recoveryProbes.get(endpoint) ?? { backoffMs: 1000, retryAt: 0 };
+    if (state.pending) return state.pending;
+    if (state.retryAt > performance.now()) return Promise.resolve(state.retryAt);
+
+    state.pending = endpoint.call("info", {}, AbortSignal.timeout(10_000)).then(
+      () => {
+        this.recoveryProbes.delete(endpoint);
+        return undefined;
+      },
+      () => {
+        state.backoffMs = Math.min(state.backoffMs * 2, 30_000);
+        const jitter = Math.floor(state.backoffMs * 0.2 * (1 - Math.random()));
+        state.retryAt = performance.now() + state.backoffMs - jitter;
+        state.pending = undefined;
+        return state.retryAt;
+      },
+    );
+    this.recoveryProbes.set(endpoint, state);
+    return state.pending;
   }
   private recover(id: string, delay = 1000) {
     if (this.closing || this.recovery.has(id)) return;
@@ -85,23 +101,38 @@ export class Core extends EventEmitter {
         this.jobs.records.get(id) === job &&
         job?.state === "paused" &&
         job.pauseReason === "network";
-      let retry = false;
+      let retryAt: number | undefined;
       try {
         if (!job || !ownsRecovery()) return;
         const refs = [...job.input.sources, job.input.target];
-        for (const endpoint of new Set<string>(
-          refs.map((r: Ref) => r.endpoint),
-        )) {
-          if (!ownsRecovery() || !this.endpoints.enabled(endpoint)) return;
-          await this.probeRecovery(this.endpoints.get(endpoint));
+        const endpointIds = new Set<string>(refs.map((r: Ref) => r.endpoint));
+        const endpoints: Endpoint[] = [];
+        let blockedUntil = 0;
+        for (const endpointId of endpointIds) {
+          if (!this.endpoints.enabled(endpointId)) return;
+          const endpoint = this.endpoints.get(endpointId);
+          endpoints.push(endpoint);
+          blockedUntil = Math.max(blockedUntil, this.recoveryProbes.get(endpoint)?.retryAt ?? 0);
+        }
+        // Skip the healthy side of a route while any required endpoint is cooling down.
+        if (blockedUntil > performance.now()) {
+          retryAt = blockedUntil;
+          return;
+        }
+        for (const endpoint of endpoints) {
+          if (!ownsRecovery()) return;
+          retryAt = await this.probeRecovery(endpoint);
+          if (retryAt !== undefined) return;
         }
         if (ownsRecovery()) this.jobs.control(id, "resume");
       } catch {
-        retry = ownsRecovery();
+        retryAt = performance.now() + Math.min(delay * 2, 30_000);
       } finally {
+        const retry = ownsRecovery();
         if (this.recovery.get(id) === timer) this.recovery.delete(id);
+        if (retry && retryAt !== undefined)
+          this.recover(id, Math.max(1, Math.ceil(retryAt - performance.now())));
       }
-      if (retry) this.recover(id, Math.min(delay * 2, 30000));
     }, delay);
     timer.unref();
     this.recovery.set(id, timer);
