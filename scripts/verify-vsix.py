@@ -21,6 +21,7 @@ with ZipFile(file) as archive:
         assert not name.startswith((
             "extension/testing/", "extension/tests/", "extension/node_modules/",
             "extension/.local/", "extension/engineering/", "extension/.agents/",
+            "extension/reports/", "extension/.testing-skill/",
             "extension/stryker.pressure.config.mjs", skill + "evals/",
         )), f"Dev file in normal VSIX: {name}"
         assert not any(part in {"__pycache__", ".stryker-tmp"} for part in PurePosixPath(name).parts)
