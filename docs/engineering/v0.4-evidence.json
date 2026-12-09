@@ -1,5 +1,5 @@
 {
-  "candidate": "316efa305ee31eca9db682fe47b3a91480b20f0b",
+  "candidate": "e2713c6b99519aae978623cd3b87aaab682c7af7",
   "baseline": "31140683f22b21375b31b6307bd25cb548b13728",
   "design": {
     "path": "docs/engineering/01-v0.4-design.md",
@@ -15,22 +15,22 @@
   },
   "test": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
+    "sha256": "6dea13031ddaaf6a039cc35bb0bf7889d7226271ecd13124308adfdbc97c679b"
   },
   "benchmark": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
+    "sha256": "6dea13031ddaaf6a039cc35bb0bf7889d7226271ecd13124308adfdbc97c679b"
   },
   "architecture": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
+    "sha256": "6dea13031ddaaf6a039cc35bb0bf7889d7226271ecd13124308adfdbc97c679b"
   },
   "criticalPath": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
+    "sha256": "6dea13031ddaaf6a039cc35bb0bf7889d7226271ecd13124308adfdbc97c679b"
   },
   "performanceReport": {
     "path": "docs/engineering/v0.4-verification.md",
-    "sha256": "2f0fe9ff8d355d995922163430d8760b7edd8379b6fba22015953b4008e82ac3"
+    "sha256": "6dea13031ddaaf6a039cc35bb0bf7889d7226271ecd13124308adfdbc97c679b"
   }
 }
