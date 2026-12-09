@@ -143,7 +143,7 @@ def check_pr(args):
 
 
 def check_release(args):
-    head = revision(args.head)
+    head, main = revision(args.head), revision(args.main)
     index = json.loads(artifact(head, args.index))
     version = json.loads(git("show", f"{head}:package.json"))["version"]
     if args.tag != "v" + version or index.get("version") != version:
@@ -159,12 +159,18 @@ def check_release(args):
     cases = index.get("cases") or {}
     if set(cases) != CASES:
         raise ValueError("provide a7-s20, scheduler and transfer-persistence case reports")
-    for name, case in cases.items():
-        if case.get("outcome") != "pass":
-            raise ValueError(f"{name} release verification is incomplete")
+    pending = []
+    for name, case in sorted(cases.items()):
         evidence(head, case, name)
+        if case.get("outcome") != "pass":
+            reason = case.get("reason") or "required evidence is incomplete"
+            pending.append(f"{name}: {reason}")
     evidence(head, index.get("capacityPerformance"), "capacity and performance")
     evidence(head, index.get("liveAcceptance"), "installed Windows / WSL / SSH acceptance")
+    if not ancestor(head, main):
+        pending.append("tag commit must be in the main branch history")
+    if pending:
+        raise ValueError("release verification is incomplete:\n" + "\n".join(pending))
 
 
 def main():
@@ -175,6 +181,7 @@ def main():
         pr.add_argument("--" + name, required=True)
     release = modes.add_parser("release")
     release.add_argument("--head", required=True)
+    release.add_argument("--main", required=True, help="Commit at the verified remote main tip")
     release.add_argument("--tag", required=True)
     release.add_argument("--index", default="docs/engineering/release-evidence.json")
     args = parser.parse_args()
