@@ -39,11 +39,12 @@ async function fixture() {
     { id: "source", kind: "local" as const, name: "source", root: source },
     { id: "target", kind: "local" as const, name: "target", root: target },
   ];
-  const open = async () => {
+  const open = async (options?: ConstructorParameters<typeof Core>[3]) => {
     const core = new Core(
       storage,
       path.resolve("helpers/endpoint.py"),
       new Profiler(() => {}),
+      options,
     );
     await core.init(configs);
     return core;
@@ -1322,6 +1323,84 @@ test("recovering transfers share an endpoint probe without blocking a healthy ro
   } finally {
     probe.release();
     t.mock.timers.reset();
+    await core.dispose();
+    await f.dispose();
+  }
+});
+
+test("a transfer endpoint limit preserves execution for an independent short transfer", { timeout: 8000 }, async () => {
+  const f = await fixture();
+  const core = await f.open({
+    transferConcurrency: 2,
+    jobCapacity: { runningTransfersPerEndpoint: 1 },
+  });
+  const slow = new Barrier();
+  try {
+    const otherSource = path.join(f.root, "other-source");
+    const otherTarget = path.join(f.root, "other-target");
+    await fs.mkdir(otherSource);
+    await fs.mkdir(otherTarget);
+    core.endpoints.add({ id: "other-source", kind: "local", name: "other source", root: otherSource });
+    core.endpoints.add({ id: "other-target", kind: "local", name: "other target", root: otherTarget });
+    const longFile = path.join(f.source, "long.bin");
+    const first = Buffer.alloc(2 * 1024 * 1024, 37);
+    await fs.writeFile(longFile, first);
+    await fs.writeFile(path.join(f.source, "shares-source.bin"), Buffer.alloc(1024, 38));
+    await fs.writeFile(path.join(otherSource, "shares-target.bin"), Buffer.alloc(1024, 39));
+    await fs.writeFile(path.join(otherSource, "independent.bin"), Buffer.alloc(1024, 40));
+
+    const source = core.endpoints.get("source");
+    const read = source.readInto!.bind(source);
+    source.readInto = async (...args) => {
+      if (args[0] === longFile) await slow.wait();
+      return read(...args);
+    };
+    const transfer = (source: string, file: string, target: string, directory: string) =>
+      core.dispatch("transfer", {
+        mode: "copy",
+        conflict: "skip",
+        sources: [{ endpoint: source, path: file }],
+        target: { endpoint: target, path: directory },
+      });
+    const long = await transfer("source", longFile, "target", f.target);
+    await slow.arrived;
+    const sameSource = await transfer("source", path.join(f.source, "shares-source.bin"), "other-target", otherTarget);
+    const sameTarget = await transfer("other-source", path.join(otherSource, "shares-target.bin"), "target", f.target);
+    await core.jobs.durable();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(core.jobs.get(sameSource.id).state, "queued", "the running source consumes its endpoint budget");
+    assert.equal(core.jobs.get(sameTarget.id).state, "queued", "the running target consumes its endpoint budget");
+
+    const independent = await transfer("other-source", path.join(otherSource, "independent.bin"), "other-target", otherTarget);
+    const terminal = (id: string) => new Promise<string>((resolve) => {
+      const job = core.jobs.get(id);
+      if (["completed", "failed"].includes(job.state)) {
+        resolve(job.state);
+        return;
+      }
+      const onChange = (next: { id: string; state: string }) => {
+        if (next.id !== id || !["completed", "failed"].includes(next.state)) return;
+        core.jobs.off("change", onChange);
+        resolve(next.state);
+      };
+      core.jobs.on("change", onChange);
+    });
+    assert.equal(await terminal(independent.id), "completed");
+    assert.deepEqual(await fs.readFile(path.join(otherTarget, "independent.bin")), Buffer.alloc(1024, 40));
+    assert.equal(core.jobs.get(long.id).state, "running");
+    assert.equal(core.jobs.get(sameSource.id).state, "queued");
+    assert.equal(core.jobs.get(sameTarget.id).state, "queued");
+
+    slow.release();
+    assert.deepEqual(await Promise.all([long, sameSource, sameTarget].map((job) => terminal(job.id))), [
+      "completed", "completed", "completed",
+    ]);
+    assert.deepEqual(await fs.readFile(path.join(f.target, "long.bin")), first);
+    assert.deepEqual(await fs.readFile(path.join(otherTarget, "shares-source.bin")), Buffer.alloc(1024, 38));
+    assert.deepEqual(await fs.readFile(path.join(f.target, "shares-target.bin")), Buffer.alloc(1024, 39));
+    assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+  } finally {
+    slow.release();
     await core.dispose();
     await f.dispose();
   }

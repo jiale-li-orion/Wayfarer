@@ -244,6 +244,13 @@
           "minimum": 1,
           "maximum": 8
         },
+        "workspaceMap.endpointTransferConcurrency": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 8,
+          "description": "Maximum running transfers involving a source or destination endpoint. Zero uses the workspace-wide transfer limit."
+        },
         "workspaceMap.monitorPython": {
           "type": "string",
           "default": "",

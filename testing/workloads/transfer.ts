@@ -21,6 +21,7 @@ type Config = {
   maxRssBytes: number;
   queued?: number;
   queuedPerEndpoint?: number;
+  runningTransfersPerEndpoint?: number;
   expectedRejected?: boolean;
 };
 type Observation = {
@@ -68,6 +69,8 @@ function validated(config: Config) {
     assertInteger(config.queued, 1, 2000, "queued");
   if (config.queuedPerEndpoint !== undefined)
     assertInteger(config.queuedPerEndpoint, 1, 2000, "queuedPerEndpoint");
+  if (config.runningTransfersPerEndpoint !== undefined)
+    assertInteger(config.runningTransfersPerEndpoint, 1, 32, "runningTransfersPerEndpoint");
   return config;
 }
 function seededBytes(bytes: number, seed: number) {
@@ -148,6 +151,9 @@ async function executeWithStorage(config: Config, tmp: string) {
         ...(config.queued ? { queued: config.queued } : {}),
         ...(config.queuedPerEndpoint
           ? { queuedPerEndpoint: config.queuedPerEndpoint }
+          : {}),
+        ...(config.runningTransfersPerEndpoint
+          ? { runningTransfersPerEndpoint: config.runningTransfersPerEndpoint }
           : {}),
       },
     },

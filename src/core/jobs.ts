@@ -21,7 +21,11 @@ export interface JobContext {
   touch: (key: string) => void;
 }
 type Runner = (ctx: JobContext) => Promise<any>;
-export type JobCapacity = { queued?: number; queuedPerEndpoint?: number };
+export type JobCapacity = {
+  queued?: number;
+  queuedPerEndpoint?: number;
+  runningTransfersPerEndpoint?: number;
+};
 export class QueueCapacityExceeded extends Error {
   constructor(
     public scope: "workspace" | "endpoint",
@@ -658,6 +662,29 @@ export class Jobs extends EventEmitter {
             return true;
     return false;
   }
+  private transferEndpoints(job: Job) {
+    const endpoints = new Set<string>();
+    for (const source of job.input?.sources ?? []) endpoints.add(source.endpoint);
+    const target = job.input?.target?.endpoint;
+    if (target) endpoints.add(target);
+    return endpoints;
+  }
+  private withinEndpointBudget(job: Job) {
+    const limit = this.capacity.runningTransfersPerEndpoint;
+    if (job.kind !== "transfer" || limit === undefined) return true;
+    const occupied = new Map([...this.transferEndpoints(job)].map((id) => [id, 0]));
+    for (const id of this.running) {
+      const active = this.get(id);
+      if (active.kind !== "transfer") continue;
+      for (const endpoint of this.transferEndpoints(active)) {
+        const count = occupied.get(endpoint);
+        if (count === undefined) continue;
+        if (count + 1 >= limit) return false;
+        occupied.set(endpoint, count + 1);
+      }
+    }
+    return true;
+  }
   private pump() {
     if (this.closed) return;
     const laneGroups = new Map<string, Map<string, Job[]>>();
@@ -689,7 +716,8 @@ export class Jobs extends EventEmitter {
         for (const lane of byTurn) {
           const list = lanes.get(lane)!;
           const index = list.findIndex(
-            (j) => !this.conflict(this.locks.get(j.id) ?? []),
+            (j) =>
+              this.withinEndpointBudget(j) && !this.conflict(this.locks.get(j.id) ?? []),
           );
           if (index < 0) continue;
           const [j] = list.splice(index, 1);
