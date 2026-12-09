@@ -1211,3 +1211,96 @@ test("failed recovery probes back off and cancellation clears the retry timer", 
     await f.dispose();
   }
 });
+
+test("recovering transfers share an endpoint probe without blocking a healthy route", { timeout: 8000 }, async (t) => {
+  const f = await fixture();
+  const core = await f.open();
+  const probe = new Barrier();
+  try {
+    const work = ["hot-one.bin", "hot-two.bin", "healthy.bin"].map((name) => path.join(f.source, name));
+    const [first, second, healthy] = work;
+    const healthyDir = path.join(f.root, "healthy");
+    await fs.mkdir(healthyDir);
+    core.endpoints.add({ id: "healthy", kind: "local", name: "healthy", root: healthyDir });
+    for (const [i, source] of work.entries())
+      await fs.writeFile(source, Buffer.alloc(1024, i + 17));
+
+    const source = core.endpoints.get("source");
+    const read = source.readInto!.bind(source);
+    const interruptions = new Set([first, second]);
+    source.readInto = async (...args) => {
+      if (interruptions.delete(args[0])) throw new TransportLost("fixture network loss");
+      return read(...args);
+    };
+    const target = core.endpoints.get("target");
+    const call = target.call.bind(target);
+    let targetProbes = 0;
+    let endpointReady = false;
+    target.call = async (method, args) => {
+      if (method === "info") {
+        targetProbes++;
+        if (!endpointReady) {
+          await probe.wait();
+          throw new TransportLost("fixture first probe failed");
+        }
+      }
+      return call(method, args);
+    };
+    const transfer = (file: string, endpoint = "target", destination = f.target) =>
+      core.dispatch("transfer", {
+        ...f.input,
+        sources: [{ endpoint: "source", path: file }],
+        target: { endpoint, path: destination },
+      });
+    const atState = (id: string, state: string) => new Promise<void>((resolve) => {
+      if (core.jobs.get(id).state === state) {
+        resolve();
+        return;
+      }
+      const listener = (job: { id: string; state: string }) => {
+        if (job.id !== id || job.state !== state) return;
+        core.jobs.off("change", listener);
+        resolve();
+      };
+      core.jobs.on("change", listener);
+    });
+
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const hotA = await transfer(first);
+    const hotB = await transfer(second);
+    await Promise.all([atState(hotA.id, "paused"), atState(hotB.id, "paused")]);
+    t.mock.timers.tick(1000);
+    await probe.arrived;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(targetProbes, 1, "one endpoint needs only one in-flight recovery probe");
+
+    const healthyJob = await transfer(healthy, "healthy", healthyDir);
+    await atState(healthyJob.id, "completed");
+    assert.deepEqual(await fs.readFile(path.join(healthyDir, "healthy.bin")), Buffer.alloc(1024, 19));
+    assert.equal(core.jobs.get(hotB.id).pauseReason, "network");
+
+    await core.dispatch("jobControl", { id: hotA.id, action: "cancel" });
+    await atState(hotA.id, "cancelled");
+    probe.release();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(core.jobs.get(hotB.id).pauseReason, "network");
+    t.mock.timers.tick(1999);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(targetProbes, 1);
+    endpointReady = true;
+    t.mock.timers.tick(1);
+    await atState(hotB.id, "completed");
+    assert.equal(targetProbes, 2);
+    assert.equal(core.jobs.get(hotA.id).state, "cancelled");
+    assert.deepEqual(await fs.readFile(first), Buffer.alloc(1024, 17));
+    assert.deepEqual(await fs.readFile(path.join(f.target, "hot-two.bin")), Buffer.alloc(1024, 18));
+    assert.deepEqual(await fs.readdir(f.target), ["hot-two.bin"]);
+    assert.equal((await core.dispatch("diagnostics", {})).lifecycle.recoveryWaiters, 0);
+    assert.deepEqual(core.transfers.stats(), { leases: 0, buffers: 0, bufferBytes: 0 });
+  } finally {
+    probe.release();
+    t.mock.timers.reset();
+    await core.dispose();
+    await f.dispose();
+  }
+});

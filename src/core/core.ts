@@ -12,6 +12,7 @@ import { Profiler } from "./log";
 import {
   defaultView,
   refKey,
+  type Endpoint,
   type EndpointConfig,
   type Ref,
   type ViewState,
@@ -62,8 +63,16 @@ export class Core extends EventEmitter {
   private navigationRevision = 0;
   private closing?: Promise<void>;
   private recovery = new Map<string, NodeJS.Timeout>();
+  private readonly recoveryProbes = new WeakMap<Endpoint, Promise<unknown>>();
   private clients = new Set<string>();
   private stage = "running";
+  private probeRecovery(endpoint: Endpoint) {
+    const existing = this.recoveryProbes.get(endpoint);
+    if (existing) return existing;
+    const probe = endpoint.call("info").finally(() => this.recoveryProbes.delete(endpoint));
+    this.recoveryProbes.set(endpoint, probe);
+    return probe;
+  }
   private recover(id: string, delay = 1000) {
     if (this.closing || this.recovery.has(id)) return;
     const timer = setTimeout(async () => {
@@ -82,7 +91,7 @@ export class Core extends EventEmitter {
           refs.map((r: Ref) => r.endpoint),
         )) {
           if (!ownsRecovery() || !this.endpoints.enabled(endpoint)) return;
-          await this.endpoints.get(endpoint).call("info");
+          await this.probeRecovery(this.endpoints.get(endpoint));
         }
         if (ownsRecovery()) this.jobs.control(id, "resume");
       } catch {
