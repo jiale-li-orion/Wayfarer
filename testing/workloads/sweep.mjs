@@ -17,6 +17,6 @@ for(const concurrency of [1,2,4,8,16,32]){
     {stdio:"inherit",timeout:config.deadlineMs+10000});
   const row=JSON.parse(await readFile(report,"utf8"));
   results.push({concurrency,report:path.basename(report),outcomes:row.outcomes,throughputBytesPerSecond:row.throughputBytesPerSecond,
-    endToEnd:row.endToEnd,queue:row.queue,resources:row.resources});
+    endToEnd:row.endToEnd,queue:row.queue,service:row.service,resources:row.resources});
 }
 await writeFile(path.join(out,"curve.json"),JSON.stringify(results,null,2)+"\n",{flag:"wx"});

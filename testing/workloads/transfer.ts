@@ -13,6 +13,7 @@ type Config = {
   arrival: "closed" | "constant" | "burst" | "step";
   perSecond?: number;
   clients: number;
+  sourceLayout?: "shared" | "distinct";
   transferConcurrency: number;
   requests: number;
   bytes: number;
@@ -28,7 +29,9 @@ type Observation = {
   issuedMs: number;
   finishedMs: number;
   state: string;
+  job?: string;
   queueMs?: number;
+  serviceMs?: number;
   bytes: number;
   detail?: string;
 };
@@ -52,7 +55,10 @@ function validated(config: Config) {
     8 * 1024 ** 3,
     "maxRssBytes",
   );
-  if (config.requests * config.bytes > 2 * 1024 ** 3)
+  if (config.sourceLayout !== undefined && !["shared", "distinct"].includes(config.sourceLayout))
+    throw Error("Invalid source layout");
+  const inputs = config.sourceLayout === "distinct" ? config.requests : 1;
+  if ((inputs + config.requests) * config.bytes > 2 * 1024 ** 3)
     throw Error("Temporary storage exceeds harness budget");
   if (!["closed", "constant", "burst", "step"].includes(config.arrival))
     throw Error("Invalid arrival");
@@ -104,13 +110,19 @@ async function executeWithStorage(config: Config, tmp: string) {
     target = path.join(tmp, "target");
   await fs.mkdir(source);
   await fs.mkdir(target);
-  const payload = seededBytes(config.bytes, config.seed);
-  const sourceFile = path.join(source, "known.bin"),
-    digest = hash(payload);
-  await fs.writeFile(sourceFile, payload);
+  const distinct = config.sourceLayout === "distinct";
+  const sources: { file: string; digest: string }[] = [];
+  // Each source path and its expected bytes are derived before measurement.
+  for (let i = 0; i < (distinct ? config.requests : 1); i++) {
+    const file = path.join(source, distinct ? `known-${i}.bin` : "known.bin");
+    const seed = distinct ? ((config.seed ^ Math.imul(i + 1, 0x9e3779b9)) >>> 0) : config.seed;
+    const payload = seededBytes(config.bytes, seed);
+    await fs.writeFile(file, payload);
+    sources.push({ file, digest: hash(payload) });
+  }
   for (let i = 0; i < config.requests; i++)
     await fs.mkdir(path.join(target, String(i)));
-  const jobsStarted = new Map<string, number>();
+  const timings = new Map<string, { queueMs: number; serviceMs?: number }>();
   const events: Observation[] = [];
   let abortReason: string | undefined;
   let peakRss = process.memoryUsage().rss,
@@ -124,7 +136,11 @@ async function executeWithStorage(config: Config, tmp: string) {
     new Profiler((line) => {
       const event = JSON.parse(line);
       if (event.stage === "job.start")
-        jobsStarted.set(event.job, event.queueMs);
+        timings.set(event.job, { queueMs: event.queueMs });
+      if (event.stage === "job.end") {
+        const timing = timings.get(event.job);
+        if (timing) timing.serviceMs = event.ms;
+      }
     }),
     {
       transferConcurrency: config.transferConcurrency,
@@ -193,13 +209,15 @@ async function executeWithStorage(config: Config, tmp: string) {
       }
       try {
         const dest = path.join(target, String(i));
+        const input = sources[distinct ? i : 0];
         const job = await core.dispatch("transfer", {
-          sources: [{ endpoint: "source", path: sourceFile }],
+          sources: [{ endpoint: "source", path: input.file }],
           target: { endpoint: "target", path: dest },
           mode: "copy",
           conflict: "skip",
           operationId: "workload-" + i,
         });
+        row.job = job.id;
         pending.add(job.id);
         sample();
         for (;;) {
@@ -208,13 +226,13 @@ async function executeWithStorage(config: Config, tmp: string) {
             row.state = status.state;
             row.detail = status.error;
             row.finishedMs = performance.now() - start;
-            row.queueMs = jobsStarted.get(job.id);
             pending.delete(job.id);
             if (status.state === "completed") {
-              row.bytes = (await fs.stat(path.join(dest, "known.bin"))).size;
+              const output = path.join(dest, path.basename(input.file));
+              row.bytes = (await fs.stat(output)).size;
               if (
                 row.bytes !== config.bytes ||
-                hash(await fs.readFile(path.join(dest, "known.bin"))) !== digest
+                hash(await fs.readFile(output)) !== input.digest
               ) {
                 row.state = "oracle-failed";
                 row.detail = "target bytes differ from fixture";
@@ -260,6 +278,10 @@ async function executeWithStorage(config: Config, tmp: string) {
     await core.dispose();
   }
   const wallMs = performance.now() - start;
+  for (const row of events) {
+    const timing = row.job && timings.get(row.job);
+    if (timing) Object.assign(row, timing);
+  }
   const cpu = process.cpuUsage(cpuStart);
   const successful = events.filter((e) => e.state === "completed");
   const bytes = successful.reduce((n, row) => n + row.bytes, 0);
@@ -272,7 +294,9 @@ async function executeWithStorage(config: Config, tmp: string) {
   return {
     version: 1,
     config,
-    inputSha256: digest,
+    inputSha256: distinct
+      ? hash(sources.map((input) => input.digest).join("\n"))
+      : sources[0].digest,
     environment: {
       host: os.hostname(),
       arch: process.arch,
@@ -296,6 +320,9 @@ async function executeWithStorage(config: Config, tmp: string) {
     queue: distribution(
       events.flatMap((row) => (row.queueMs === undefined ? [] : [row.queueMs])),
     ),
+    service: distribution(
+      events.flatMap((row) => (row.serviceMs === undefined ? [] : [row.serviceMs])),
+    ),
     offeredToIssue: distribution(
       events
         .filter((row) => row.state !== "not-issued")
@@ -312,7 +339,7 @@ async function executeWithStorage(config: Config, tmp: string) {
       cpuSystemMs: cpu.system / 1000,
       final: core.transfers.stats(),
     },
-    observations: events.sort((a, b) => a.id - b.id),
+    observations: events.sort((a, b) => a.id - b.id).map(({ job, ...row }) => row),
   };
 }
 
