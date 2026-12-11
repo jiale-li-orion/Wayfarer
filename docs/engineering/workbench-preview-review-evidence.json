@@ -1,0 +1,23 @@
+{
+  "candidate": "e17644268010073248d902e87f32d17575167934",
+  "design": {
+    "path": "docs/engineering/workbench-preview-runtime-review.md",
+    "commit": "db7d89e5769e660a78f6b5b55f0ec1cf7a7486db"
+  },
+  "test": {
+    "path": "docs/engineering/workbench-preview-review-verification.md",
+    "sha256": "cf1d8c6de1fe7c423ff3ea0d81772960529f38f1b2f45d7deaeb81b195529c6b"
+  },
+  "benchmark": {
+    "path": "docs/engineering/workbench-preview-review-verification.md",
+    "sha256": "cf1d8c6de1fe7c423ff3ea0d81772960529f38f1b2f45d7deaeb81b195529c6b"
+  },
+  "architecture": {
+    "path": "docs/engineering/workbench-preview-review-verification.md",
+    "sha256": "cf1d8c6de1fe7c423ff3ea0d81772960529f38f1b2f45d7deaeb81b195529c6b"
+  },
+  "criticalPath": {
+    "path": "docs/engineering/workbench-preview-review-verification.md",
+    "sha256": "cf1d8c6de1fe7c423ff3ea0d81772960529f38f1b2f45d7deaeb81b195529c6b"
+  }
+}
