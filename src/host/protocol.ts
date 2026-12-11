@@ -168,7 +168,7 @@ export function hostSocket(storage: string, mapId: string): string {
     .digest("hex")
     .slice(0, 16);
   return process.platform === "win32"
-    ? `\\\\\\.\\pipe\\wayfarer-host-${digest}`
+    ? `\\\\`.repeat(1) + `.\\pipe\\wayfarer-host-${digest}`
     : path.join(storage, "host.sock");
 }
 
