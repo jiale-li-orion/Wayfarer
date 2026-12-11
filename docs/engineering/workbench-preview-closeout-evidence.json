@@ -1,0 +1,19 @@
+{
+  "candidate": "f250d9a09213931727574d677ab73c555bb018a9",
+  "test": {
+    "path": "docs/engineering/workbench-preview-closeout.md",
+    "sha256": "7d8d34a6bf59f2f95f2a1db68f42c1ca3c5d4ebb5febcd46216a786edc9a6518"
+  },
+  "benchmark": {
+    "path": "docs/engineering/workbench-preview-closeout.md",
+    "sha256": "7d8d34a6bf59f2f95f2a1db68f42c1ca3c5d4ebb5febcd46216a786edc9a6518"
+  },
+  "architecture": {
+    "path": "docs/engineering/workbench-preview-closeout.md",
+    "sha256": "7d8d34a6bf59f2f95f2a1db68f42c1ca3c5d4ebb5febcd46216a786edc9a6518"
+  },
+  "criticalPath": {
+    "path": "docs/engineering/workbench-preview-closeout.md",
+    "sha256": "7d8d34a6bf59f2f95f2a1db68f42c1ca3c5d4ebb5febcd46216a786edc9a6518"
+  }
+}

@@ -1,4 +1,6 @@
-# Workspace Map · 0.17.0
+# Workspace Map · 0.18.0-preview.2
+
+Workbench 试用已随 #33 进入 main。普通 Windows 关窗续传、切回窗口模式读取同一回执，以及真实 Windows→SSH 传输、中断恢复、Codex／dsh 查询与 Host 空闲退出均已验收。[收尾证据](docs/engineering/workbench-preview-closeout.md) 记录试用包、已完成范围与仍待验证的 GUI 资源对照和跨账号管道。后续功能按 WORKBENCH_TASK 的独立 PR 接续。
 
 训练机主仓库 /data/users/lijiale/projects/agent-system-learning/workspace-map；本机镜像 /home/orion/agent-system-learning/workspace-map。开发在训练机独立工作树，本机安装与验收，产物留D盘。
 
