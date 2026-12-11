@@ -2,6 +2,8 @@
 
 源码基线为 GitHub `main` 的 Wayfarer 0.17.0（`7600fcc`，PR #28 合并提交）。本文是 0.18.0 实施范围建议。覆盖 38 个公开 VS Code 命令、侧边栏与四个 Webview 入口、58 个 MCP 工具，以及相关任务、端点和持久状态。当前行为来自源码核对。Host 方案与验收场景属于拟议设计。 [基线提交](https://github.com/jiale-li-orion/Wayfarer/commit/7600fccaafe75fb4121ede0ca76da0a793af651c) · [命令与配置](https://github.com/jiale-li-orion/Wayfarer/blob/7600fccaafe75fb4121ede0ca76da0a793af651c/package.json) · [架构说明](https://github.com/jiale-li-orion/Wayfarer/blob/7600fccaafe75fb4121ede0ca76da0a793af651c/ARCHITECTURE.md)
 
+[实施任务与分 PR 交接](WORKBENCH_TASK.md)
+
 ## 0.18.0 做到哪里
 
 **试用版先交付独立 Windows Host、Workbench 的机器总览和传输任务详情，以及 VS Code 与现有 MCP 到同一份任务的回接。** 用户在 VS Code 发起传输，Workbench 显示同一个 Job ID。关闭 VS Code 和 Workbench 后，Host 持续到任务结束。用户重开任一客户端，读取原有任务与结果。首轮使用一张明确选定的地图和原有 Windows、WSL、SSH 端点。用户未开启试用时沿用 0.17 的入口和所有能力。
