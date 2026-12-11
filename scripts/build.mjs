@@ -25,7 +25,8 @@ await Promise.all([
     define: { "process.env.NODE_ENV": '"production"' },
   }),
   build({
-    entryPoints: ["src/extension.ts"],
+    // The entry only chooses the runtime mode; both paths ship together.
+    entryPoints: ["src/entry.ts"],
     outfile: "dist/extension.cjs",
     bundle: true,
     platform: "node",
