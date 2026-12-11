@@ -167,8 +167,10 @@ export function hostSocket(storage: string, mapId: string): string {
     .update(`${storage}\0${mapId}`)
     .digest("hex")
     .slice(0, 16);
+  // String.raw + path.win32.join keeps the pipe prefix readable without a
+  // trailing backslash inside the literal.
   return process.platform === "win32"
-    ? `\\\\`.repeat(1) + `.\\pipe\\wayfarer-host-${digest}`
+    ? path.win32.join(String.raw`\\.\pipe`, `wayfarer-host-${digest}`)
     : path.join(storage, "host.sock");
 }
 
