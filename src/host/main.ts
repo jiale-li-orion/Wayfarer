@@ -3,7 +3,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { bootstrapMap, type MapLimits } from "../runtime/bootstrap";
-import type { EndpointConfig } from "../shared/types";
+import type { EndpointConfig, Ref } from "../shared/types";
 import { HostClient } from "./client";
 import { MapOwner, OwnerConflict, describeOwner } from "./owner";
 import {
@@ -162,6 +162,11 @@ async function main() {
   const endpoints = text(args, "endpoints")
     ? await readJson<EndpointConfig[]>(text(args, "endpoints")!)
     : [];
+  // Folders an MCP client may bind this map to. A Host cannot see the caller's
+  // workspace, so they arrive with the launch and may be replaced later.
+  const roots = text(args, "roots")
+    ? await readJson<Ref[]>(text(args, "roots")!)
+    : [];
 
   const runtime = await bootstrapMap({
     storage: storageRoot,
@@ -174,6 +179,7 @@ async function main() {
     // A Host never reads VS Code settings; the caller handed the endpoint set.
     importEndpoints: [],
     startMcp: flag(args, "start-mcp"),
+    workspaceRoots: () => roots,
     watchMachines: flag(args, "watch-machines"),
     log,
   });

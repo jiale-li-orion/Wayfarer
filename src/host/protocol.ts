@@ -104,6 +104,7 @@ export const HOST_LOCAL = [
   "handshake",
   "ping",
   "snapshot",
+  "roots",
   "subscribe",
   "unsubscribe",
   "shutdown",

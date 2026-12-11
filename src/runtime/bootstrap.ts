@@ -53,6 +53,8 @@ export interface BootstrappedMap {
   /** Merge newly written machine records and rename changed ones in place. */
   syncMachines(): Promise<void>;
   saveMachine(machine: EndpointConfig): Promise<void>;
+  /** Publish the folders MCP clients may match this map against. */
+  setRoots(refs: Ref[]): Ref[];
   dispose(deadline?: number): Promise<void>;
 }
 
@@ -161,12 +163,16 @@ export async function bootstrapMap(
   };
   await syncMachines();
 
+  // Roots are what MCP clients match a project directory against. A Host cannot
+  // see VS Code's folders, so the caller pushes them; a window still computes
+  // them from its own folders each time they are asked for.
+  let pushedRoots: Ref[] | undefined;
   const bridge = new Bridge(
     core,
     path.dirname(input.helper),
     input.workspaceName ?? input.mapId,
     input.mapId,
-    () => input.workspaceRoots?.(core) ?? [],
+    () => pushedRoots ?? input.workspaceRoots?.(core) ?? [],
   );
   core.agentStats = () => bridge.stats();
   if (input.startMcp !== false) void bridge.start();
@@ -192,6 +198,11 @@ export async function bootstrapMap(
     mapId: input.mapId,
     syncMachines,
     saveMachine,
+    setRoots(refs: Ref[]) {
+      pushedRoots = refs;
+      bridge.publishRoots();
+      return refs;
+    },
     dispose,
   };
 }

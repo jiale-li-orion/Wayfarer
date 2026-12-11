@@ -34,6 +34,10 @@ export interface HostChannelOptions {
   helper?: string;
   endpoints?: EndpointConfig[];
   limits?: unknown;
+  /** Folders MCP clients may bind this map to; the Host cannot read them itself. */
+  roots?: Ref[];
+  /** Start the WSL/SSH MCP relay inside the Host, so agents outlive the window. */
+  mcp?: boolean;
   /** Idle exit after the last client leaves and no job is busy. 0 keeps it up. */
   idleMs?: number;
   client?: string;
@@ -200,6 +204,11 @@ export class HostChannel {
     return this.client.request("operation", { operationId });
   }
 
+  /** Replace the folders MCP clients may match this map against. */
+  setRoots(roots: Ref[]): Promise<{ roots: Ref[] }> {
+    return this.client.request("roots", { roots });
+  }
+
   snapshot(): Promise<Snapshot> {
     return this.client.request("snapshot");
   }
@@ -278,6 +287,8 @@ async function launch(
     String(options.idleMs ?? 0),
   ];
   if (options.helper) args.push("--helper", path.resolve(options.helper));
+  if (options.mcp) args.push("--start-mcp");
+  if (options.roots?.length) args.push("--roots", JSON.stringify(options.roots));
   if (options.endpoints?.length)
     args.push("--endpoints", JSON.stringify(options.endpoints));
   if (options.limits) args.push("--limits", JSON.stringify(options.limits));

@@ -26,6 +26,38 @@ export interface HostMapInput {
   idleMs?: number;
 }
 
+/**
+ * The folders MCP clients may match this map against, in the same shape the
+ * window mode publishes. A Host has no workspace, so the window hands them over.
+ */
+function rootsOf(
+  configs: EndpointConfig[],
+  folders: readonly vscode.WorkspaceFolder[],
+): Ref[] {
+  return folders.flatMap((folder) => {
+    const uri = folder.uri;
+    if (uri.scheme === "workspacemap" || uri.scheme === "workspacemap-win")
+      return [
+        {
+          endpoint: uri.authority,
+          path: uri.scheme.endsWith("-win")
+            ? uri.path.slice(1).replaceAll("/", "\\")
+            : uri.path,
+        },
+      ];
+    if (uri.scheme !== "file") return [];
+    const path = uri.fsPath;
+    const windows = configs.find(
+      (config) =>
+        config.kind === "windows" &&
+        typeof (config as any).root === "string" &&
+        path.toLowerCase().startsWith((config as any).root.toLowerCase()),
+    );
+    const endpoint = windows ?? configs.find((config) => config.kind === "local");
+    return endpoint ? [{ endpoint: endpoint.id, path }] : [];
+  });
+}
+
 const NOT_WIRED = [
   "surfaceSnapshot",
   "surfaceAction",
@@ -50,6 +82,10 @@ export async function activateHostMap(
     limits: input.limits,
     idleMs: input.idleMs ?? 0,
     client: "vscode",
+    // Agents must find this map after the window closes, so the relay and the
+    // folders it matches against belong to the Host, not to this window.
+    mcp: true,
+    roots: rootsOf(input.endpoints, vscode.workspace.workspaceFolders ?? []),
     log: (line) => output.info(line),
   });
   let endpoints = input.endpoints;
@@ -64,6 +100,14 @@ export async function activateHostMap(
     }),
   );
   await channel.subscribe(["job", "view", "endpoints", "offline"]).catch(() => {});
+  // Folder changes only republish the match list; the Host keeps running.
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      void channel
+        .setRoots(rootsOf(input.endpoints, vscode.workspace.workspaceFolders ?? []))
+        .catch((error) => output.error("roots " + String(error)));
+    }),
+  );
 
   const status = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Right,

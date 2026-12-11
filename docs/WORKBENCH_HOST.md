@@ -79,7 +79,7 @@ PR 2 让一张地图脱离 VS Code 运行。窗口模式和 Host 用同一份 Co
 5. 文件系统 Provider 在试用模式下只读（`stat/readDirectory/readFile` 分页、有界 64 MiB），写、改名、删除抛 `NoPermissions`，等接到 Host 的同一作业锁后再开放；
 6. 关闭窗口只 `close()` 客户端；Host 继续跑完已接单的作业，`runtime.hostIdleMs > 0` 时再自行退出。状态栏显示 `Host <pid>`，点开可看到 `mapId / generation / jobs / connections` 并主动停机。
 
-窗口模式仍独占：设置读取、回收站语义、输出通道、编辑器打开、项目与工具链、架构验证、环境与存储页、MCP 接入（PR 5 才搬）。这些入口在试用模式下不会绕过 Host 写文件。
+窗口模式仍独占：设置读取、回收站语义、输出通道、编辑器打开、项目与工具链、架构验证、环境与存储页、MCP 接入（PR 5 已搬到 Host）。这些入口在试用模式下不会绕过 Host 写文件。
 
 ## 证据
 
@@ -96,4 +96,4 @@ PR 2 让一张地图脱离 VS Code 运行。窗口模式和 Host 用同一份 Co
 
 ## 下一步
 
-PR 4 已用同一客户端做出 Workbench 机器与作业视图（见 docs/WORKBENCH_WORKBENCH.md）；PR 5 让 relay 连到这里。两者只依赖本文件与 `src/host/protocol.ts` 的方法表。Windows 实机仍需核对：named pipe 连通与跨用户隔离、同目录两进程争抢、SIGKILL 后接管续跑、关界面后 `hostIdleMs` 自动退出、回收站语义。
+PR 4 已用同一客户端做出 Workbench 机器与作业视图（见 docs/WORKBENCH_WORKBENCH.md）；PR 5 已让 relay 连到这里（见 docs/WORKBENCH_AGENT.md）。两者只依赖本文件与 `src/host/protocol.ts` 的方法表。Windows 实机仍需核对：named pipe 连通与跨用户隔离、同目录两进程争抢、SIGKILL 后接管续跑、关界面后 `hostIdleMs` 自动退出、回收站语义。

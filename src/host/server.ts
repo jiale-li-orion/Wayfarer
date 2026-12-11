@@ -234,6 +234,15 @@ export class HostServer {
       case "snapshot":
         this.requireAttached(connection);
         return this.snapshot();
+      case "roots": {
+        this.requireAttached(connection);
+        // The folders an MCP client may bind this map to. Only a user-side
+        // caller (the window or the launcher) knows them.
+        if (connection.role !== "user")
+          throw Error("Only a user client may publish workspace roots");
+        const roots = Array.isArray(args?.roots) ? args.roots : [];
+        return { roots: this.input.runtime.setRoots(roots) };
+      }
       case "subscribe": {
         this.requireAttached(connection);
         const topics = Array.isArray(args.topics) ? args.topics : HOST_TOPICS;
