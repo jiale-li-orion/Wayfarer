@@ -2,19 +2,15 @@ import { addSshMachine } from "./ssh";
 import * as vscode from "vscode";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { watch } from "node:fs";
-import { MachineStore } from "./core/machines";
 import { randomUUID } from "node:crypto";
-import { InferenceServices } from "./core/inferenceServices";
 import { createWorkspaceCommands, nativeRef } from "./workspaces";
 import { createEnvironmentView } from "./environmentView";
 import { createSidebar } from "./sidebar";
 import { createStorageView } from "./storageView";
 import { createResourceView } from "./resources";
 import { Core } from "./core/core";
-import { EXIT_GRACE_MS } from "./core/lifecycle";
-import { Profiler } from "./core/log";
-import { Bridge } from "./mcp/bridge";
+import { MapOwner, OwnerConflict } from "./host/owner";
+import { bootstrapMap, type BootstrappedMap } from "./runtime/bootstrap";
 import {
   connectCodex,
   connectDsh,
@@ -26,161 +22,65 @@ import type { Ref, EndpointConfig } from "./shared/types";
 import { pathApi } from "./shared/paths";
 import { capabilities } from "./packages/catalog";
 let active:
-  { core: Core; bridge: Bridge; release: () => Promise<void> } | undefined;
-export async function activate(context: vscode.ExtensionContext) {
+  { runtime: BootstrappedMap; release: () => Promise<void> } | undefined;
+export async function activate(context: vscode.ExtensionContext, mapId: string) {
   const output = vscode.window.createOutputChannel("Workspace Map", {
     log: true,
   });
-  const profile = new Profiler((line) => output.info(line));
-  // Each VS Code window owns its session; durable view/job records use a unique window store.
-  let stored =
-    context.workspaceState.get<string>("mapStorageId") ?? randomUUID();
+  let stored = mapId;
   let storage = path.join(context.globalStorageUri.fsPath, stored);
-  await fs.mkdir(storage, { recursive: true });
-  const ownerToken = randomUUID();
-  const owners = path.join(storage, "owners");
-  await fs.mkdir(owners, { recursive: true });
-  const files = (await fs.readdir(owners)).map((name) =>
-    path.join(owners, name),
-  );
-  files.push(path.join(storage, "owner.json")); // Upgrade from the previous pid-only record.
-  let occupied = false;
-  for (const file of files) {
-    const owner = await fs
-      .readFile(file, "utf8")
-      .then(JSON.parse, () => undefined);
-    if (!owner) continue;
-    try {
-      process.kill(owner.pid, 0);
-      occupied = true;
-    } catch {
-      await fs.unlink(file).catch(() => {});
-    }
-  }
-  if (occupied) {
+  const claim = () => MapOwner.claim(storage, { mapId: stored, kind: "window" });
+  const owner = await claim().catch(async (error: unknown) => {
+    if (!(error instanceof OwnerConflict) || error.owner.kind !== "window")
+      throw error;
+    // A second window can keep its own view; a Host handoff keeps the map ID.
     stored = randomUUID();
     storage = path.join(context.globalStorageUri.fsPath, stored);
-  }
-  const ownerFile = path.join(storage, "owners", ownerToken + ".json");
-  await fs.mkdir(path.dirname(ownerFile), { recursive: true });
-  await fs.writeFile(
-    ownerFile,
-    JSON.stringify({ pid: process.pid, token: ownerToken, mapId: stored }),
-    { mode: 0o600, flag: "wx" },
-  );
-  await context.workspaceState.update("mapStorageId", stored);
-  // Each instance removes only the record whose name contains its own token.
-  const release = () => fs.unlink(ownerFile).catch(() => {});
+    return claim();
+  });
+  const release = () => owner.release();
   const config = vscode.workspace.getConfiguration("workspaceMap");
-  const endpointTransferLimit = config.get<number>("endpointTransferConcurrency", 0);
-  const helper = path.join(context.extensionPath, "dist/helpers/endpoint.py");
-  const core = new Core(storage, helper, profile, {
-    pageSize: config.get<number>("pageSize"),
-    transferConcurrency: config.get<number>("transferConcurrency"),
-    jobCapacity: {
-      queued: config.get<number>("jobQueueLimit") ?? 256,
-      queuedPerEndpoint: config.get<number>("endpointJobQueueLimit") ?? 64,
-      ...(endpointTransferLimit > 0 ? { runningTransfersPerEndpoint: endpointTransferLimit } : {}),
+  const runtime = await bootstrapMap({
+    storage,
+    mapId: stored,
+    helper: path.join(context.extensionPath, "dist/helpers/endpoint.py"),
+    globalStorage: context.globalStorageUri.fsPath,
+    workspaceName: vscode.workspace.name ?? "Workspace Map",
+    limits: {
+      pageSize: config.get<number>("pageSize"),
+      transferConcurrency: config.get<number>("transferConcurrency"),
+      jobQueueLimit: config.get<number>("jobQueueLimit"),
+      endpointJobQueueLimit: config.get<number>("endpointJobQueueLimit"),
+      endpointTransferConcurrency: config.get<number>(
+        "endpointTransferConcurrency",
+        0,
+      ),
+      monitorPython: config.get<string>("monitorPython"),
+      resourceRecordingDirectory: config.get<string>(
+        "resourceRecordingDirectory",
+      ),
     },
-    monitorPython: config.get<string>("monitorPython") || undefined,
-    resourceRecordingDirectory:
-      config.get<string>("resourceRecordingDirectory") || undefined,
+    endpoints: config.get<EndpointConfig[]>("endpoints") ?? [],
+    importEndpoints: config.inspect<EndpointConfig[]>("endpoints")?.globalValue ?? [],
     trash: async (p) => {
       await vscode.workspace.fs.delete(vscode.Uri.file(p), {
         recursive: true,
         useTrash: true,
       });
     },
+    log: (line) => output.info(line),
+    workspaceRoots: (map) =>
+      (vscode.workspace.workspaceFolders ?? []).flatMap((folder) => {
+        const ref = nativeRef(map, folder.uri);
+        return ref ? [ref] : [];
+      }),
+  }).catch(async (error: unknown) => {
+    await release();
+    throw error;
   });
-  core.inferenceServices = new InferenceServices(context.globalStorageUri.fsPath,core.endpoints);
-  const machineStore = new MachineStore(context.globalStorageUri.fsPath);
-  await machineStore.prepare();
-  const globalEndpoints =
-    config.inspect<EndpointConfig[]>("endpoints")?.globalValue ?? [];
-  const existingMachines = new Set(
-    (await machineStore.list()).map((machine) => machine.id),
-  );
-  for (const machine of globalEndpoints) {
-    if (machine.kind !== "ssh" || existingMachines.has(machine.id)) continue;
-    try {
-      await machineStore.save(machine, true);
-    } catch (error) {
-      profile.record("machines.import", {
-        id: machine.id,
-        error: String(error),
-      });
-    }
-  }
-  const configured = new Map(
-    (config.get<EndpointConfig[]>("endpoints") ?? []).map((e) => [e.id, e]),
-  );
-  for (const machine of await machineStore.list())
-    configured.set(machine.id, machine);
-  await core.init([...configured.values()]);
-  let machineSync = Promise.resolve();
-  let watchingMachines = true;
-  const syncMachines = () =>
-    (machineSync = machineSync
-      .catch(() => {})
-      .then(async () => {
-        let changed = false;
-        const machines = await machineStore.list();
-        if (!watchingMachines) return;
-        for (const machine of machines) {
-          const previous = core.endpoints.items.get(machine.id);
-          if (!previous) {
-            core.endpoints.add(machine);
-            changed = true;
-          } else if (previous.config.name !== machine.name) {
-            // Rename in place. Keep any running endpoint operation and explicit disconnect.
-            previous.config.name = machine.name;
-            changed = true;
-          }
-        }
-        if (changed)
-          core.emit("event", {
-            type: "endpoints",
-            endpoints: core.endpoints.configs(),
-          });
-      }));
-  const machineWatch = watch(
-    machineStore.directory,
-    { persistent: false },
-    (_event, name) => {
-      if (!name || name.toString().endsWith(".json"))
-        void syncMachines().catch((error) =>
-          profile.record("machines.sync", { error: String(error) }),
-        );
-    },
-  );
-  machineWatch.on("error", (error) =>
-    profile.record("machines.watch", { error: String(error) }),
-  );
-  context.subscriptions.push({
-    dispose: () => {
-      watchingMachines = false;
-      machineWatch.close();
-    },
-  });
-  const saveMachine = async (machine: EndpointConfig) => {
-    await machineStore.save(machine);
-    await syncMachines();
-  };
-  await syncMachines();
-  const bridge = new Bridge(
-    core,
-    path.join(context.extensionPath, "dist/helpers"),
-    vscode.workspace.name ?? "Workspace Map",
-    stored,
-    () => (vscode.workspace.workspaceFolders ?? []).flatMap(folder => {
-      const ref = nativeRef(core, folder.uri);
-      return ref ? [ref] : [];
-    }),
-  );
+  const { core, bridge, profile, saveMachine } = runtime;
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => bridge.publishRoots()));
-  core.agentStats = () => bridge.stats();
-  active = { core, bridge, release };
-  void bridge.start();
+  active = { runtime, release };
   const provider = new FileProvider(core);
   context.subscriptions.push(
     output,
@@ -987,16 +887,10 @@ export async function deactivate() {
   const a = active;
   active = undefined;
   if (a) {
-    const deadline = Date.now() + EXIT_GRACE_MS;
-    a.bridge.stopIngress();
     try {
-      await a.core.dispose();
+      await a.runtime.dispose();
     } finally {
-      try {
-        await a.bridge.dispose(deadline);
-      } finally {
-        await a.release();
-      }
+      await a.release();
     }
   }
 }

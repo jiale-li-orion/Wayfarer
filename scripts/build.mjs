@@ -25,12 +25,33 @@ await Promise.all([
     define: { "process.env.NODE_ENV": '"production"' },
   }),
   build({
-    entryPoints: ["src/extension.ts"],
+    // The entry only chooses the runtime mode; both paths ship together.
+    entryPoints: ["src/entry.ts"],
     outfile: "dist/extension.cjs",
     bundle: true,
     platform: "node",
     format: "cjs",
     external: ["vscode"],
+    target: "node20",
+    sourcemap: true,
+  }),
+  build({
+    // Independent Host: same Core, no VS Code host around it.
+    entryPoints: ["src/host/main.ts"],
+    outfile: "dist/host.cjs",
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node20",
+    sourcemap: true,
+  }),
+  build({
+    // Workbench: loopback page that reads the same Host.
+    entryPoints: ["src/workbench/main.ts"],
+    outfile: "dist/workbench.cjs",
+    bundle: true,
+    platform: "node",
+    format: "cjs",
     target: "node20",
     sourcemap: true,
   }),

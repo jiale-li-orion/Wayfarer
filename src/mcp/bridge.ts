@@ -39,6 +39,7 @@ export class Bridge {
     private name: string,
     readonly mapId: string = randomUUID(),
     private roots: () => Ref[] = () => [],
+    private allowAgent?: (method: string) => boolean,
   ) {}
   publishRoots() {
     const frame = JSON.stringify({ workspaceRoots: this.roots() }) + "\n";
@@ -168,6 +169,10 @@ export class Bridge {
               if (!this.closed && owned.has(m.client) && c.stdin.writable)
                 c.stdin.write(JSON.stringify({ id: m.id, ...value }) + "\n");
             };
+            if (this.allowAgent && !this.allowAgent(m.method)) {
+              reply({ error: "独立 Host 尚未开放此操作，请在原窗口模式使用" });
+              return;
+            }
             const request = this.core
               .dispatch(
                 m.method,

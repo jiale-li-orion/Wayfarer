@@ -63,6 +63,9 @@ export class Core extends EventEmitter {
   private navigationRevision = 0;
   private closing?: Promise<void>;
   private recovery = new Map<string, NodeJS.Timeout>();
+  hasBackgroundJobs() {
+    return this.jobs.busyCount() > 0 || this.recovery.size > 0;
+  }
   private readonly recoveryProbes = new WeakMap<Endpoint, {
     backoffMs: number;
     retryAt: number;

@@ -129,3 +129,7 @@ Windows 清理使用实际管理器：pip purge、npm cache clean、uv cache pru
 ## 0.13.0 · 离线交接
 
 关闭独立 Windows 窗口后，在训练机 2 的已登记项目中由两个生产者分别写入同一运行的模型和 profile 引用。重开后在地图上找到运行。真实 MCP 客户端按运行读取 CPU LoRA step 2 的四个 microbatch 和 profile 计算阶段，完成录制、分页读取及跨端文件导出并核对 SHA-256。录制与导出使用独立测试目录。见 scripts/verify-agent-records.py、scripts/verify-records-ui.mjs。
+
+## 0.18.0-preview.1 · Workbench 试用
+
+Linux 训练机 2 上，打包产物 `artifacts/workspace-map.vsix` 解包后由 `scripts/preview-smoke.mjs --root <解包目录> --bytes 4194304` 驱动：包内 `dist/host.cjs` 起 Host（ready 32 ms），包内 `dist/helpers/mcp.py` 以 `--project` 提交 4 MiB 复制并等到 `completed`，包内 `dist/workbench.cjs` 用 `/api/jobsPage` 与 `/api/job` 读到同一个 Job，目标 SHA-256 为 `85f0d32b…b868d`、与源一致、源文件保留，停 Host 后 `host.json` 与 `host.token` 都不残留。同一提交上 `python3 tests/test_mcp_host.py` 覆盖关客户端与 Host 重启后的 `operationId` 回执。Windows 装包、WSL relay 与 0.17.0 资源对照见 `docs/WORKBENCH_PREVIEW.md` 的待办项。

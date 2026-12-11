@@ -2,7 +2,7 @@
   "name": "workspace-map",
   "displayName": "Workspace Map",
   "description": "A navigable filesystem canvas across Windows, WSL and SSH, with shared Agent tools.",
-  "version": "0.17.0",
+  "version": "0.18.0-preview.2",
   "publisher": "orion-workspace",
   "engines": {
     "vscode": "^1.95.0"
@@ -210,6 +210,11 @@
         "command": "workspaceMap.workloads",
         "title": "Workspace Map: 作业",
         "icon": "$(list-tree)"
+      },
+      {
+        "command": "workspaceMap.workbench",
+        "title": "Workspace Map: 打开 Workbench",
+        "icon": "$(browser)"
       }
     ],
     "configuration": {
@@ -260,6 +265,21 @@
           "type": "string",
           "default": "",
           "description": "Absolute native path for bounded resource recordings. Empty uses this map globalStorage. Recordings stop at 10 minutes or 20 MiB."
+        },
+        "workspaceMap.runtime.mode": {
+          "type": "string",
+          "enum": [
+            "window",
+            "host"
+          ],
+          "default": "window",
+          "markdownDescription": "Where the map lives. `window` keeps today's behaviour: this VS Code window owns the map. `host` starts (or joins) a Host process for the map, so closing the window does not stop transfers and other clients can read the same jobs. Trial path: navigation, paging, preview, transfer, progress and receipt lookup are wired; project, toolchain, testing and platform actions still need the window mode."
+        },
+        "workspaceMap.runtime.hostIdleMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 0,
+          "description": "In host mode, exit the Host after this many milliseconds with no client and no busy job. 0 keeps the Host up until it is asked to stop."
         }
       }
     },
