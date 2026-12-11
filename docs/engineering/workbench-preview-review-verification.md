@@ -22,3 +22,5 @@ python3 scripts/verify-vsix.py artifacts/workspace-map.vsix --commit "$(git rev-
 ```
 
 Windows 启用 Host 模式，对专用临时目录提交复制。从同一 Host 的 Workbench 与 WSL MCP 查询原 ID，关闭编辑器后核对目标和回执，切回窗口后再次查询。Windows 进程启动使用独立进程和脱离启动器的标准流，通过状态文件宣布就绪。 [Node.js 子进程文档](https://nodejs.org/api/child_process.html#optionsdetached)
+
+进入 main 前，Workbench 集成回归使用 Jobs 生成的持久暂停记录。HTTP 继续请求后独立核对目标文件字节和原作业回执。训练机重跑 152 条测试通过，本次补充只改测试。
