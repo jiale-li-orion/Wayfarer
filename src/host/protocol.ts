@@ -78,11 +78,18 @@ export const HOST_METHODS: Record<string, HostMethod> = {
   stat: { mutating: false, agents: true, description: "Read one entry" },
   read: { mutating: false, agents: true, description: "Bounded chunk read" },
   jobs: { mutating: false, agents: true, description: "Job summaries" },
+  jobsPage: { mutating: false, agents: true, description: "Paged job history" },
   job: { mutating: false, agents: true, description: "Job detail or fields" },
   transfer: { mutating: true, agents: true, description: "Submit a transfer" },
   jobControl: { mutating: true, agents: true, description: "Pause, resume, cancel" },
   operation: { mutating: false, agents: true, description: "Receipt by operationId" },
   systemResources: { mutating: false, agents: true, description: "Machine summary" },
+  // View state is per map, not per client: the window that opened it owns it,
+  // agents only read it, so navigation stays a user-client action.
+  view: { mutating: false, agents: true, description: "Current map view" },
+  navigate: { mutating: false, agents: false, description: "Move the map root" },
+  history: { mutating: false, agents: false, description: "Step through history" },
+  setView: { mutating: false, agents: false, description: "Save viewport and filters" },
   endpointControl: {
     mutating: true,
     agents: false,
