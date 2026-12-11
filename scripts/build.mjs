@@ -46,6 +46,16 @@ await Promise.all([
     sourcemap: true,
   }),
   build({
+    // Workbench: loopback page that reads the same Host.
+    entryPoints: ["src/workbench/main.ts"],
+    outfile: "dist/workbench.cjs",
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node20",
+    sourcemap: true,
+  }),
+  build({
     entryPoints: ["src/ui/main.tsx"],
     outfile: "dist/ui.js",
     bundle: true,

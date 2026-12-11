@@ -210,6 +210,11 @@
         "command": "workspaceMap.workloads",
         "title": "Workspace Map: 作业",
         "icon": "$(list-tree)"
+      },
+      {
+        "command": "workspaceMap.workbench",
+        "title": "Workspace Map: 打开 Workbench",
+        "icon": "$(browser)"
       }
     ],
     "configuration": {

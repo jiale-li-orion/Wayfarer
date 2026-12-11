@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { HostChannel } from "./hostChannel";
 import { HostFileProvider } from "../filesystem/hostProvider";
+import { WorkbenchServer } from "../workbench/server";
 import { renderMapWebview } from "./webview";
 import { capabilities } from "../packages/catalog";
 import type { EndpointConfig, Job, Ref } from "../shared/types";
@@ -443,6 +444,39 @@ export async function activateHostMap(
   });
   register("workspaceMap.logs", () => output.show());
   register("workspaceMap.hostStatus", () => run("host"));
+  // The page uses its own connection: closing it must not disturb the window's
+  // subscription, and both still reach the same Host and the same jobs.
+  let bench: WorkbenchServer | undefined;
+  register("workspaceMap.workbench", async () => {
+    if (bench) {
+      await vscode.env.openExternal(vscode.Uri.parse(bench.url));
+      return bench.url;
+    }
+    const page = await HostChannel.open({
+      storage: input.storage,
+      mapId: input.mapId,
+      extensionPath: context.extensionPath,
+      helper: input.helper,
+      endpoints,
+      idleMs: input.idleMs ?? 0,
+      client: "workbench",
+      log: (line) => output.info(line),
+    });
+    bench = await WorkbenchServer.start({
+      channel: page,
+      mapId: input.mapId,
+      log: (line) => output.info(line),
+    });
+    output.info("workbench " + bench.url);
+    await vscode.env.openExternal(vscode.Uri.parse(bench.url));
+    return bench.url;
+  });
+  context.subscriptions.push({
+    dispose: () => {
+      void bench?.close();
+      bench = undefined;
+    },
+  });
   register("workspaceMap.favorites", () =>
     vscode.window.showInformationMessage(
       "试用模式：收藏仍由原窗口模式管理（" +

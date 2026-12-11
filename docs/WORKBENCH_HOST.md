@@ -96,4 +96,4 @@ PR 2 让一张地图脱离 VS Code 运行。窗口模式和 Host 用同一份 Co
 
 ## 下一步
 
-PR 4 用同一客户端做 Workbench 机器与作业视图；PR 5 让 relay 连到这里。两者只依赖本文件与 `src/host/protocol.ts` 的方法表。Windows 实机仍需核对：named pipe 连通与跨用户隔离、同目录两进程争抢、SIGKILL 后接管续跑、关界面后 `hostIdleMs` 自动退出、回收站语义。
+PR 4 已用同一客户端做出 Workbench 机器与作业视图（见 docs/WORKBENCH_WORKBENCH.md）；PR 5 让 relay 连到这里。两者只依赖本文件与 `src/host/protocol.ts` 的方法表。Windows 实机仍需核对：named pipe 连通与跨用户隔离、同目录两进程争抢、SIGKILL 后接管续跑、关界面后 `hostIdleMs` 自动退出、回收站语义。

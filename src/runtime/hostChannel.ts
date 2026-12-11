@@ -178,6 +178,11 @@ export class HostChannel {
     return this.client.request("jobsPage", { cursor, limit });
   }
 
+  /** Machine summary. `trends` stays off until the detail pages move over. */
+  systemResources(endpoints?: string[], trends = false): Promise<{ machines: any[] }> {
+    return this.client.request("systemResources", { endpoints, trends });
+  }
+
   job(id: string, fields?: string[]): Promise<any> {
     return this.client.request("job", fields ? { id, fields } : { id });
   }
@@ -316,6 +321,9 @@ async function launch(
     child.unref();
     for (const stream of [child.stdout, child.stderr]) {
       stream?.removeAllListeners("data");
+      // Keep draining so a later `stopped` frame never hits a closed pipe, but
+      // do not let the launcher's event loop stay alive for the Host.
+      (stream as any)?.unref?.();
       stream?.resume();
     }
   };
