@@ -35,6 +35,16 @@ await Promise.all([
     sourcemap: true,
   }),
   build({
+    // Independent Host: same Core, no VS Code host around it.
+    entryPoints: ["src/host/main.ts"],
+    outfile: "dist/host.cjs",
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node20",
+    sourcemap: true,
+  }),
+  build({
     entryPoints: ["src/ui/main.tsx"],
     outfile: "dist/ui.js",
     bundle: true,
