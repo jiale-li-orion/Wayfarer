@@ -55,52 +55,57 @@ export class HostClient {
     options: HostClientOptions,
   ): Promise<HostClient> {
     const socket = net.createConnection(socketPath);
-    socket.setNoDelay?.(true);
-    await new Promise<void>((resolve, reject) => {
-      socket.once("connect", resolve);
-      socket.once("error", reject);
-    });
-    const timeout = options.timeoutMs ?? 15000;
-    const ready = await new Promise<ReadyFrame["ready"]>((resolve, reject) => {
-      let buffer = "";
-      const timer = setTimeout(
-        () => reject(Error("Host did not send ready")),
+    try {
+      socket.setNoDelay?.(true);
+      await new Promise<void>((resolve, reject) => {
+        socket.once("connect", resolve);
+        socket.once("error", reject);
+      });
+      const timeout = options.timeoutMs ?? 15000;
+      const ready = await new Promise<ReadyFrame["ready"]>((resolve, reject) => {
+        let buffer = "";
+        const timer = setTimeout(
+          () => reject(Error("Host did not send ready")),
+          timeout,
+        );
+        const onData = (chunk: Buffer) => {
+          buffer += chunk.toString("utf8");
+          const end = buffer.indexOf("\n");
+          if (end < 0) return;
+          clearTimeout(timer);
+          socket.off("data", onData);
+          try {
+            const frame = JSON.parse(buffer.slice(0, end));
+            if (!frame.ready) throw Error("Unexpected first frame");
+            resolve(frame.ready);
+          } catch (error) {
+            reject(error as Error);
+          }
+        };
+        socket.on("data", onData);
+      });
+      if (ready.protocol !== HOST_PROTOCOL)
+        throw Error(`Host protocol ${ready.protocol} does not match ${HOST_PROTOCOL}`);
+      const handshakeArgs: HandshakeArgs = {
+        client: options.client,
+        protocol: HOST_PROTOCOL,
+        role: options.role ?? "user",
+        generation: options.generation,
+        since: options.since,
+        token: options.token,
+      };
+      const client = new HostClient(socket, ready);
+      client.handshake = await client.request<HandshakeResult>(
+        "handshake",
+        handshakeArgs,
         timeout,
       );
-      const onData = (chunk: Buffer) => {
-        buffer += chunk.toString("utf8");
-        const end = buffer.indexOf("\n");
-        if (end < 0) return;
-        clearTimeout(timer);
-        socket.off("data", onData);
-        try {
-          const frame = JSON.parse(buffer.slice(0, end));
-          if (!frame.ready) throw Error("Unexpected first frame");
-          resolve(frame.ready);
-        } catch (error) {
-          reject(error as Error);
-        }
-      };
-      socket.on("data", onData);
-    });
-    if (ready.protocol !== HOST_PROTOCOL)
-      throw Error(`Host protocol ${ready.protocol} does not match ${HOST_PROTOCOL}`);
-    const handshakeArgs: HandshakeArgs = {
-      client: options.client,
-      protocol: HOST_PROTOCOL,
-      role: options.role ?? "user",
-      generation: options.generation,
-      since: options.since,
-      token: options.token,
-    };
-    const client = new HostClient(socket, ready);
-    client.handshake = await client.request<HandshakeResult>(
-      "handshake",
-      handshakeArgs,
-      timeout,
-    );
-    if (typeof options.since === "number") client.sequence = options.since;
-    return client;
+      if (typeof options.since === "number") client.sequence = options.since;
+      return client;
+    } catch (error) {
+      socket.destroy();
+      throw error;
+    }
   }
 
   get generation() {

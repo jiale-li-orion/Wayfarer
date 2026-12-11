@@ -1,6 +1,7 @@
 import http from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { HostChannel } from "../runtime/hostChannel";
+import type { EventFrame } from "../host/protocol";
 import { renderWorkbench } from "./page";
 import type { Ref } from "../shared/types";
 
@@ -29,7 +30,13 @@ const METHODS = new Set([
 ]);
 
 export interface WorkbenchOptions {
-  channel: HostChannel;
+  channel: Pick<HostChannel,
+    "mapId" | "pid" | "generation" | "lastEvent" | "snapshot" |
+    "systemResources" | "jobsPage" | "job" | "jobControl" |
+    "operation" | "list" | "stat" | "read" | "close"> & {
+      onEvent(listener: (frame: EventFrame) => void): () => void;
+    };
+  onPageCount?: (pages: number) => void;
   mapId: string;
   token?: string;
   port?: number;
@@ -57,11 +64,12 @@ export class WorkbenchServer {
   private closed = false;
   private constructor(
     private server: http.Server,
-    private channel: HostChannel,
+    private channel: WorkbenchOptions["channel"],
     private mapId: string,
     readonly token: string,
     public url: string,
     private log: (line: string) => void,
+    private onPageCount?: (pages: number) => void,
   ) {}
 
   static async start(options: WorkbenchOptions): Promise<WorkbenchServer> {
@@ -75,6 +83,7 @@ export class WorkbenchServer {
       token,
       "",
       log,
+      options.onPageCount,
     );
     server.on("request", (req, res) => {
       void self.handle(req, res).catch((error) => {
@@ -105,6 +114,7 @@ export class WorkbenchServer {
     this.closed = true;
     for (const page of this.pages) page.end();
     this.pages.clear();
+    this.onPageCount?.(0);
     const server = this.server;
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -127,8 +137,7 @@ export class WorkbenchServer {
     const origin = req.headers.origin;
     if (!origin) return true;
     try {
-      const parsed = new URL(origin);
-      return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+      return new URL(origin).origin === new URL(this.url).origin;
     } catch {
       return false;
     }
@@ -264,6 +273,7 @@ export class WorkbenchServer {
     });
     res.write(": connected\n\n");
     this.pages.add(res);
+    this.onPageCount?.(this.pages.size);
     this.counters.pages++;
     const off = this.channel.onEvent((frame) => {
       if (this.closed) return;
@@ -278,6 +288,7 @@ export class WorkbenchServer {
       clearInterval(beat);
       off();
       this.pages.delete(res);
+      this.onPageCount?.(this.pages.size);
       res.end();
     };
     req.on("close", done);

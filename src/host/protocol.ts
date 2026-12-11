@@ -116,6 +116,7 @@ export const HOST_LOCAL = [
   "roots",
   "subscribe",
   "unsubscribe",
+  "openWorkbench",
   "shutdown",
 ];
 

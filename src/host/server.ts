@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { grace } from "../core/lifecycle";
+import { WorkbenchServer } from "../workbench/server";
 import type { BootstrappedMap } from "../runtime/bootstrap";
 import {
   capabilities,
@@ -62,6 +63,8 @@ export class HostServer {
   private closed = false;
   private stopping?: Promise<void>;
   private idle?: NodeJS.Timeout;
+  private workbench?: Promise<WorkbenchServer>;
+  private workbenchPages = 0;
   private readonly eventHandler = (event: any) => this.publish(event);
 
   constructor(private readonly input: HostServerInput) {}
@@ -257,6 +260,11 @@ export class HostServer {
         this.requireAttached(connection);
         connection.topics = new Set();
         return { subscribed: [], lastEvent: this.sequence };
+      case "openWorkbench": {
+        this.requireAttached(connection);
+        if (!connection.controller) throw Error("Only the controller may open Workbench");
+        return { url: (await this.openWorkbench()).url };
+      }
       case "shutdown": {
         this.requireAttached(connection);
         if (!connection.controller)
@@ -267,6 +275,55 @@ export class HostServer {
       default:
         return this.dispatch(connection, method, args);
     }
+  }
+
+  private openWorkbench(): Promise<WorkbenchServer> {
+    if (this.workbench) return this.workbench;
+    const core = this.input.runtime.core;
+    const client = randomUUID();
+    const host = this;
+    const call = (method: string, args: Record<string, unknown>) =>
+      core.dispatch(method, args, "user", client);
+    core.attachClient(client);
+    this.workbench = WorkbenchServer.start({
+      mapId: this.input.mapId,
+      log: this.input.log,
+      onPageCount: (count) => {
+        this.workbenchPages = count;
+        this.rearmIdle();
+      },
+      channel: {
+        mapId: this.input.mapId,
+        pid: process.pid,
+        generation: this.input.generation,
+        get lastEvent() { return host.sequence; },
+        snapshot: () => this.snapshot(),
+        systemResources: (endpoints) => call("systemResources", {
+          endpoints: endpoints ?? core.endpoints.configs().map((e) => e.id),
+          trends: false,
+        }),
+        jobsPage: (cursor, limit) => call("jobsPage", { cursor, limit }),
+        job: (id, fields) => call("job", { id, fields }),
+        jobControl: (id, action) => call("jobControl", { id, action }),
+        operation: (operationId) => call("operation", { operationId }),
+        list: (ref, cursor) => call("list", { ref, cursor }),
+        stat: (ref) => call("stat", { ref }),
+        read: async (ref, offset, length) =>
+          Buffer.from((await call("read", { ref, offset, length })).data, "base64"),
+        onEvent: (listener) => {
+          const forward = (event: EventFrame["event"]) =>
+            listener({ event, seq: this.sequence });
+          core.on("event", forward);
+          return () => core.off("event", forward);
+        },
+        close: () => core.releaseClient(client),
+      },
+    }).catch((error: unknown) => {
+      core.releaseClient(client);
+      this.workbench = undefined;
+      throw error;
+    });
+    return this.workbench;
   }
 
   private async dispatch(
@@ -425,11 +482,11 @@ export class HostServer {
     this.idle = undefined;
     const idleMs = this.input.idleMs ?? 0;
     if (this.closed || !idleMs) return;
-    if (this.connections.size) return;
+    if (this.connections.size || this.workbenchPages) return;
     if (this.input.runtime.core.hasBackgroundJobs()) return;
     this.idle = setTimeout(() => {
       this.idle = undefined;
-      if (this.closed || this.connections.size) return;
+      if (this.closed || this.connections.size || this.workbenchPages) return;
       if (this.input.runtime.core.hasBackgroundJobs()) return;
       this.input.onIdle?.("idle");
     }, idleMs);
@@ -470,6 +527,7 @@ export class HostServer {
       connection.socket.destroy();
       this.release(connection, "shutdown");
     }
+    await (await this.workbench?.catch(() => undefined))?.close();
     await grace(listening, () => {}, 1000);
     if (process.platform !== "win32")
       await fs.rm(this.input.socket, { force: true }).catch(() => {});

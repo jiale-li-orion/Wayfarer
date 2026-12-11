@@ -210,6 +210,10 @@ export class HostChannel {
     return this.client.request("roots", { roots });
   }
 
+  openWorkbench(): Promise<{ url: string }> {
+    return this.client.request("openWorkbench");
+  }
+
   snapshot(): Promise<Snapshot> {
     return this.client.request("snapshot");
   }

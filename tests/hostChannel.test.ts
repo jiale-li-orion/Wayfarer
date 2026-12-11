@@ -57,6 +57,7 @@ async function finish(channel: HostChannel, id: string) {
 test("the window channel browses, transfers and reads the receipt back", async () => {
   const f = await fixture();
   const first = await f.open();
+  let workbenchUrl: string | undefined;
   try {
     // The channel launches the Host itself; the launcher keeps only a handle.
     assert(first.pid > 0);
@@ -102,6 +103,7 @@ test("the window channel browses, transfers and reads the receipt back", async (
 
     const receipt = await first.operation("pr3-copy-1");
     assert.equal(receipt.id, job.id, "the receipt is the same job");
+    workbenchUrl = (await first.openWorkbench()).url;
     // A second call with the same id and different input is an explicit conflict.
     await assert.rejects(
       first.transfer(
@@ -120,11 +122,18 @@ test("the window channel browses, transfers and reads the receipt back", async (
     first.close();
   }
 
+  const response = await fetch(new URL("/api", workbenchUrl!), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-workbench": new URL(workbenchUrl!).searchParams.get("t")! },
+    body: JSON.stringify({ method: "operation", args: { operationId: "pr3-copy-1" } }),
+  });
+  assert.ok(response.ok, "the Workbench page remains reachable after the window socket closes");
+  const viewed = await response.json() as { result: { id: string } };
   const again = await f.open();
   try {
     assert.equal(again.mapId, "trial");
     const receipt = await again.operation("pr3-copy-1");
-    assert(receipt?.id, "a new window reads the old receipt by operationId");
+    assert.equal(receipt?.id, viewed.result.id, "the Workbench and new window read the same receipt");
     const page = await again.jobsPage();
     assert(page.history.some((job: any) => job.id === receipt.id));
     await again.navigate({ endpoint: "b", path: f.target });
