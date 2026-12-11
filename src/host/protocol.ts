@@ -87,7 +87,7 @@ export const HOST_METHODS: Record<string, HostMethod> = {
   // View state is per map, not per client: the window that opened it owns it,
   // agents only read it, so navigation stays a user-client action.
   view: { mutating: false, agents: true, description: "Current map view" },
-  navigate: { mutating: false, agents: false, description: "Move the map root" },
+  navigate: { mutating: false, agents: true, description: "Move the map root" },
   history: { mutating: false, agents: false, description: "Step through history" },
   setView: { mutating: false, agents: false, description: "Save viewport and filters" },
   endpointControl: {
@@ -96,6 +96,15 @@ export const HOST_METHODS: Record<string, HostMethod> = {
     description: "Connect or disconnect an endpoint",
   },
 };
+
+const agentSessionMethods = new Set([
+  "clientAttach", "endpoints", "listClose", "resources", "diagnostics",
+]);
+
+export function allowsHostAgent(method: string): boolean {
+  return agentSessionMethods.has(method) ||
+    (Object.hasOwn(HOST_METHODS, method) && HOST_METHODS[method].agents);
+}
 
 export const HOST_TOPICS = ["job", "branch", "offline", "endpoints", "view"];
 

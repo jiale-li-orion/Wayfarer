@@ -40,6 +40,7 @@ export interface BootstrapInput {
   workspaceRoots?: (core: Core) => Ref[];
   /** Spawn the WSL/SSH MCP relay. Disabled for headless callers. */
   startMcp?: boolean;
+  allowAgent?: (method: string) => boolean;
   /** Follow machines/*.json written by other windows. */
   watchMachines?: boolean;
 }
@@ -173,6 +174,7 @@ export async function bootstrapMap(
     input.workspaceName ?? input.mapId,
     input.mapId,
     () => pushedRoots ?? input.workspaceRoots?.(core) ?? [],
+    input.allowAgent,
   );
   core.agentStats = () => bridge.stats();
   if (input.startMcp !== false) void bridge.start();

@@ -15,6 +15,7 @@ import {
   type HostStatus,
 } from "./protocol";
 import { HostServer } from "./server";
+import { allowsHostAgent } from "./protocol";
 
 /**
  * Independent Host entry.
@@ -95,6 +96,7 @@ async function main() {
       try {
         const client = await HostClient.connect(status.socket, {
           client: "launcher",
+          token: await fs.readFile(tokenPath(storageRoot), "utf8"),
           timeoutMs: 3000,
         });
         await client.request("ping", {}, 3000);
@@ -179,9 +181,14 @@ async function main() {
     // A Host never reads VS Code settings; the caller handed the endpoint set.
     importEndpoints: [],
     startMcp: flag(args, "start-mcp"),
+    allowAgent: allowsHostAgent,
     workspaceRoots: () => roots,
     watchMachines: flag(args, "watch-machines"),
     log,
+  }).catch(async (error: unknown) => {
+    log(JSON.stringify({ stage: "host.bootstrap", error: String(error) }));
+    await owner.release();
+    throw error;
   });
 
   const server = new HostServer({
@@ -204,9 +211,9 @@ async function main() {
       await server.stop(reason);
       await runtime.dispose();
       // Release the directory only after Core has converged and persisted.
+      await fs.rm(statusPath(storageRoot), { force: true });
+      await fs.rm(tokenPath(storageRoot), { force: true });
       await owner.release();
-      await fs.rm(statusPath(storageRoot), { force: true }).catch(() => {});
-      await fs.rm(tokenPath(storageRoot), { force: true }).catch(() => {});
       emit({
         stopped: {
           reason,
@@ -238,10 +245,10 @@ async function main() {
     startedAt: Date.now(),
     protocol: HOST_PROTOCOL,
   };
-  await fs.writeFile(statusPath(storageRoot), JSON.stringify(status, null, 2), {
-    mode: 0o600,
-  });
   await fs.writeFile(tokenPath(storageRoot), token, { mode: 0o600 });
+  const pendingStatus = statusPath(storageRoot) + ".tmp";
+  await fs.writeFile(pendingStatus, JSON.stringify(status, null, 2), { mode: 0o600 });
+  await fs.rename(pendingStatus, statusPath(storageRoot));
   emit({ ready: status });
 }
 

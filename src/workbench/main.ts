@@ -45,9 +45,11 @@ async function main() {
     storage,
     mapId,
     client: "workbench",
+    extensionPath: path.resolve(__dirname, ".."),
+    mcp: true,
     helper: typeof args.helper === "string" ? path.resolve(args.helper) : undefined,
     endpoints,
-    idleMs: 0,
+    idleMs: 5000,
     timeoutMs: 15000,
   });
   const server = await WorkbenchServer.start({

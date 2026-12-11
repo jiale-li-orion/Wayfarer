@@ -14,6 +14,10 @@ const sameConnection = (a: EndpointConfig, b: EndpointConfig) =>
   a.sshConfig === b.sshConfig &&
   (a.kind !== "windows" || a.root.toLowerCase() === b.root.toLowerCase());
 export function nativeRef(core: Core, uri: vscode.Uri): Ref | undefined {
+  return endpointRef(core.endpoints.configs(), uri);
+}
+
+export function endpointRef(configs: EndpointConfig[], uri: vscode.Uri): Ref | undefined {
   if (uri.scheme === "workspacemap" || uri.scheme === "workspacemap-win")
     return {
       endpoint: uri.authority,
@@ -21,7 +25,6 @@ export function nativeRef(core: Core, uri: vscode.Uri): Ref | undefined {
         ? uri.path.slice(1).replaceAll("/", "\\")
         : uri.path,
     };
-  const configs = core.endpoints.configs();
   if (uri.scheme === "file") {
     const p = uri.fsPath;
     const e =

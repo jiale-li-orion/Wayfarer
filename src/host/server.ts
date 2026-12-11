@@ -275,7 +275,7 @@ export class HostServer {
     args: any,
   ): Promise<unknown> {
     this.requireAttached(connection);
-    const spec = HOST_METHODS[method];
+    const spec = Object.hasOwn(HOST_METHODS, method) && HOST_METHODS[method];
     if (!spec) throw Error(`Method ${method} is not wired on the Host`);
     if (connection.role === "agent" && !spec.agents)
       throw Error(`${method} requires a user client`);
@@ -307,6 +307,8 @@ export class HostServer {
     connection.client = String(args.client ?? "unknown");
     connection.role = args.role === "agent" ? "agent" : "user";
     connection.controller = this.matchesToken(args.token);
+    if (process.platform === "win32" && !connection.controller)
+      throw Error("Host session token is required");
     connection.attached = true;
     this.input.runtime.core.attachClient(connection.generation);
     const resumed = typeof args.generation === "string" && !!args.generation;
@@ -424,11 +426,11 @@ export class HostServer {
     const idleMs = this.input.idleMs ?? 0;
     if (this.closed || !idleMs) return;
     if (this.connections.size) return;
-    if (this.input.runtime.core.jobs.busyCount()) return;
+    if (this.input.runtime.core.hasBackgroundJobs()) return;
     this.idle = setTimeout(() => {
       this.idle = undefined;
       if (this.closed || this.connections.size) return;
-      if (this.input.runtime.core.jobs.busyCount()) return;
+      if (this.input.runtime.core.hasBackgroundJobs()) return;
       this.input.onIdle?.("idle");
     }, idleMs);
     this.idle.unref?.();

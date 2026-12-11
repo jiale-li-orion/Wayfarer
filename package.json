@@ -2,7 +2,7 @@
   "name": "workspace-map",
   "displayName": "Workspace Map",
   "description": "A navigable filesystem canvas across Windows, WSL and SSH, with shared Agent tools.",
-  "version": "0.18.0-preview.1",
+  "version": "0.18.0-preview.2",
   "publisher": "orion-workspace",
   "engines": {
     "vscode": "^1.95.0"
@@ -277,7 +277,7 @@
         },
         "workspaceMap.runtime.hostIdleMs": {
           "type": "number",
-          "default": 0,
+          "default": 5000,
           "minimum": 0,
           "description": "In host mode, exit the Host after this many milliseconds with no client and no busy job. 0 keeps the Host up until it is asked to stop."
         }

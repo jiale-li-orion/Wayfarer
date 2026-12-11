@@ -9,6 +9,7 @@ import { createSidebar } from "./sidebar";
 import { createStorageView } from "./storageView";
 import { createResourceView } from "./resources";
 import { Core } from "./core/core";
+import { MapOwner, OwnerConflict } from "./host/owner";
 import { bootstrapMap, type BootstrappedMap } from "./runtime/bootstrap";
 import {
   connectCodex,
@@ -22,49 +23,22 @@ import { pathApi } from "./shared/paths";
 import { capabilities } from "./packages/catalog";
 let active:
   { runtime: BootstrappedMap; release: () => Promise<void> } | undefined;
-export async function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext, mapId: string) {
   const output = vscode.window.createOutputChannel("Workspace Map", {
     log: true,
   });
-  // Each VS Code window owns its session; durable view/job records use a unique window store.
-  let stored =
-    context.workspaceState.get<string>("mapStorageId") ?? randomUUID();
+  let stored = mapId;
   let storage = path.join(context.globalStorageUri.fsPath, stored);
-  await fs.mkdir(storage, { recursive: true });
-  const ownerToken = randomUUID();
-  const owners = path.join(storage, "owners");
-  await fs.mkdir(owners, { recursive: true });
-  const files = (await fs.readdir(owners)).map((name) =>
-    path.join(owners, name),
-  );
-  files.push(path.join(storage, "owner.json")); // Upgrade from the previous pid-only record.
-  let occupied = false;
-  for (const file of files) {
-    const owner = await fs
-      .readFile(file, "utf8")
-      .then(JSON.parse, () => undefined);
-    if (!owner) continue;
-    try {
-      process.kill(owner.pid, 0);
-      occupied = true;
-    } catch {
-      await fs.unlink(file).catch(() => {});
-    }
-  }
-  if (occupied) {
+  const claim = () => MapOwner.claim(storage, { mapId: stored, kind: "window" });
+  const owner = await claim().catch(async (error: unknown) => {
+    if (!(error instanceof OwnerConflict) || error.owner.kind !== "window")
+      throw error;
+    // A second window can keep its own view; a Host handoff keeps the map ID.
     stored = randomUUID();
     storage = path.join(context.globalStorageUri.fsPath, stored);
-  }
-  const ownerFile = path.join(storage, "owners", ownerToken + ".json");
-  await fs.mkdir(path.dirname(ownerFile), { recursive: true });
-  await fs.writeFile(
-    ownerFile,
-    JSON.stringify({ pid: process.pid, token: ownerToken, mapId: stored }),
-    { mode: 0o600, flag: "wx" },
-  );
-  await context.workspaceState.update("mapStorageId", stored);
-  // Each instance removes only the record whose name contains its own token.
-  const release = () => fs.unlink(ownerFile).catch(() => {});
+    return claim();
+  });
+  const release = () => owner.release();
   const config = vscode.workspace.getConfiguration("workspaceMap");
   const runtime = await bootstrapMap({
     storage,
@@ -100,6 +74,9 @@ export async function activate(context: vscode.ExtensionContext) {
         const ref = nativeRef(map, folder.uri);
         return ref ? [ref] : [];
       }),
+  }).catch(async (error: unknown) => {
+    await release();
+    throw error;
   });
   const { core, bridge, profile, saveMachine } = runtime;
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => bridge.publishRoots()));

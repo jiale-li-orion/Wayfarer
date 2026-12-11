@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { Core } from "../src/core/core";
+import { NativeEndpoint } from "../src/adapters/native";
 import { Profiler } from "../src/core/log";
 import { alias } from "../src/shared/paths";
 import { recipe } from "../src/packages/catalog";
@@ -154,6 +155,21 @@ test("windows share named SSH machines without overwriting an existing import or
     assert.equal(endpoints.enabled("train"), false);
   } finally {
     await endpoints.dispose();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a recycle-bin request preserves the source when the adapter is unavailable", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "wm-trash-"));
+  const untouched = path.join(dir, "fixture.txt");
+  const endpoint = new NativeEndpoint({ kind: "local", id: "fixture", name: "Fixture", root: dir });
+  const content = "This file must remain in place";
+  try {
+    await fs.writeFile(untouched, content);
+    await assert.rejects(endpoint.call("remove", { path: untouched, trash: true }), /已保留文件/);
+    assert.equal(await fs.readFile(untouched, "utf8"), content);
+  } finally {
+    await endpoint.dispose();
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

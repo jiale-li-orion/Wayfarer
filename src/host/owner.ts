@@ -39,6 +39,7 @@ export class OwnerConflict extends Error {
 
 export interface ClaimOptions {
   mapId: string;
+  kind?: OwnerRecord["kind"];
   /** Process generation published in the record and in the Host status file. */
   generation?: string;
   /** How long to wait for the previous owner to release before failing. */
@@ -154,7 +155,7 @@ export class MapOwner {
       pid: process.pid,
       token,
       mapId: options.mapId,
-      kind: "host",
+      kind: options.kind ?? "host",
       generation: options.generation ?? token,
       started: Date.now(),
     };

@@ -5,6 +5,7 @@ import { HostChannel } from "./hostChannel";
 import { HostFileProvider } from "../filesystem/hostProvider";
 import { WorkbenchServer } from "../workbench/server";
 import { renderMapWebview } from "./webview";
+import { endpointRef } from "../workspaces";
 import { capabilities } from "../packages/catalog";
 import type { EndpointConfig, Job, Ref } from "../shared/types";
 
@@ -35,26 +36,8 @@ function rootsOf(
   folders: readonly vscode.WorkspaceFolder[],
 ): Ref[] {
   return folders.flatMap((folder) => {
-    const uri = folder.uri;
-    if (uri.scheme === "workspacemap" || uri.scheme === "workspacemap-win")
-      return [
-        {
-          endpoint: uri.authority,
-          path: uri.scheme.endsWith("-win")
-            ? uri.path.slice(1).replaceAll("/", "\\")
-            : uri.path,
-        },
-      ];
-    if (uri.scheme !== "file") return [];
-    const path = uri.fsPath;
-    const windows = configs.find(
-      (config) =>
-        config.kind === "windows" &&
-        typeof (config as any).root === "string" &&
-        path.toLowerCase().startsWith((config as any).root.toLowerCase()),
-    );
-    const endpoint = windows ?? configs.find((config) => config.kind === "local");
-    return endpoint ? [{ endpoint: endpoint.id, path }] : [];
+    const ref = endpointRef(configs, folder.uri);
+    return ref ? [ref] : [];
   });
 }
 
@@ -88,7 +71,10 @@ export async function activateHostMap(
     roots: rootsOf(input.endpoints, vscode.workspace.workspaceFolders ?? []),
     log: (line) => output.info(line),
   });
-  let endpoints = input.endpoints;
+  let endpoints = (await channel.snapshot()).endpoints;
+  const publishRoots = () =>
+    channel.setRoots(rootsOf(endpoints, vscode.workspace.workspaceFolders ?? []));
+  await publishRoots();
   const provider = new HostFileProvider(channel, () => endpoints);
   context.subscriptions.push(
     provider,
@@ -103,8 +89,7 @@ export async function activateHostMap(
   // Folder changes only republish the match list; the Host keeps running.
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
-      void channel
-        .setRoots(rootsOf(input.endpoints, vscode.workspace.workspaceFolders ?? []))
+      void publishRoots()
         .catch((error) => output.error("roots " + String(error)));
     }),
   );
@@ -427,7 +412,7 @@ export async function activateHostMap(
         if (answer === "在 Host 上停下") {
           await channel.stop("vscode");
           status.text = "$(debug-disconnect) Host stopped";
-          status.tooltip = "Host 已按请求退出；再次打开地图会重新启动。";
+          status.tooltip = "Host 已按请求退出；重载窗口后重新连接。";
         }
         return snapshot;
       }

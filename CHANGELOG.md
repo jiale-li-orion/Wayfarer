@@ -1,5 +1,12 @@
 # Changes
 
+## 0.18.0-preview.2
+
+- Windows 以独立进程启动 Host，客户端通过持久状态与 IPC 接回作业。
+- Host 和窗口模式使用同一地图身份。回退先收束 Host，再由窗口读取原有作业记录。
+- 独立 Host 的 MCP 执行限定试用操作，缺少回收站的删除请求保留文件。
+- Workbench 可按需启动 Host。WSL relay 发布真实工作区根。
+
 ## 0.18.0-preview.1
 
 Workbench 试用版：VS Code 发起跨端传输，Workbench 在同一 Host 上查看进度、详情并暂停／继续／取消，关闭全部界面后任务照常完成；Codex／dsh 关界面或 Host 重启后仍按 operationId 查回原回执。默认仍为窗口模式，试用地图显式切换到 Host。

@@ -12,6 +12,7 @@ import {
   type HostStatus,
   type Snapshot,
 } from "../host/protocol";
+import { describeOwner } from "../host/owner";
 import type { EndpointConfig, Entry, Job, Ref } from "../shared/types";
 
 /**
@@ -106,7 +107,7 @@ export class HostChannel {
     const log = options.log ?? (() => {});
     if (options.attach !== false) {
       const live = await readStatus(storage);
-      if (live && alive(live.pid)) {
+      if (live?.mapId === options.mapId && alive(live.pid)) {
         try {
           const client = await HostClient.connect(live.socket || socket, {
             client: options.client ?? "vscode",
@@ -120,14 +121,14 @@ export class HostChannel {
         }
       }
     }
-    const { child, ready } = await launch(options, storage, socket, timeout, log);
-    const client = await HostClient.connect(socket, {
+    const { child, ready } = await launch(options, storage, socket, timeout);
+    const client = await HostClient.connect(ready.socket, {
       client: options.client ?? "vscode",
       token: await token(storage),
       timeoutMs: timeout,
     });
     log(`host.launch pid=${ready.pid} generation=${client.generation}`);
-    return new HostChannel(client, options.mapId, socket, ready, child, options);
+    return new HostChannel(client, options.mapId, ready.socket, ready, child, options);
   }
 
   get generation() {
@@ -263,7 +264,6 @@ async function launch(
   storage: string,
   socket: string,
   timeout: number,
-  log: (line: string) => void,
 ): Promise<Launched> {
   const extensionPath = options.extensionPath
     ? path.resolve(options.extensionPath)
@@ -295,80 +295,60 @@ async function launch(
 
   const child = spawn(process.execPath, args, {
     cwd: extensionPath ?? process.cwd(),
-    env: {
-      ...process.env,
-      ...options.env,
-      // Inside VS Code, process.execPath is the Electron binary.
-      ELECTRON_RUN_AS_NODE: "1",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...options.env, ELECTRON_RUN_AS_NODE: "1" },
+    detached: true,
+    windowsHide: true,
+    stdio: "ignore",
   });
-  const frames: any[] = [];
-  let buffer = "";
-  let stderr = "";
-  child.stdout!.on("data", (chunk) => {
-    buffer += chunk.toString("utf8");
-    for (;;) {
-      const end = buffer.indexOf("\n");
-      if (end < 0) break;
-      const line = buffer.slice(0, end);
-      buffer = buffer.slice(end + 1);
-      if (!line.trim()) continue;
-      try {
-        frames.push(JSON.parse(line));
-      } catch {}
-    }
-  });
-  child.stderr!.on("data", (chunk) => {
-    stderr = (stderr + chunk.toString("utf8")).slice(-4000);
-  });
-  const exited = new Promise<number | null>((resolve) =>
-    child.once("exit", (code) => resolve(code)),
-  );
+  let spawnError: Error | undefined;
+  let exitCode: number | null | undefined;
+  child.once("error", (error) => { spawnError = error; });
+  child.once("exit", (code) => { exitCode = code; });
+  child.unref();
+
+  // A detached process cannot use its launcher's pipes as a readiness channel.
+  // The Host publishes the status only after its socket and token are ready.
   const deadline = Date.now() + timeout;
-  // After `ready` the launcher only needs the process handle, never its pipes:
-  // draining them keeps a later `stopped` frame from hitting a closed pipe.
-  const release = () => {
-    child.unref();
-    for (const stream of [child.stdout, child.stderr]) {
-      stream?.removeAllListeners("data");
-      // Keep draining so a later `stopped` frame never hits a closed pipe, but
-      // do not let the launcher's event loop stay alive for the Host.
-      (stream as any)?.unref?.();
-      stream?.resume();
-    }
-  };
   for (;;) {
-    const ready = frames.find((frame) => frame.ready);
-    if (ready) {
-      release();
-      return { child, ready: ready.ready as HostStatus };
+    if (spawnError) throw spawnError;
+    const ready = await readStatus(storage);
+    if (
+      ready?.mapId === options.mapId &&
+      alive(ready.pid) &&
+      (ready.pid === child.pid || options.attach !== false)
+    )
+      return { child, ready };
+    if (exitCode !== undefined && exitCode !== 3)
+      throw Error(`Host exited with ${exitCode} before ready; see host.log`);
+    if (Date.now() >= deadline) {
+      if (exitCode === undefined) child.kill();
+      throw Error(`Host for map ${options.mapId} did not become ready; see host.log`);
     }
-    const conflict = frames.find((frame) => frame.conflict);
-    if (conflict) {
-      // Someone else owns the map; join it rather than failing the window.
-      const owner = conflict.conflict?.running ?? conflict.conflict?.owner;
-      if (owner?.pid && alive(owner.pid)) {
-        const status = await readStatus(storage);
-        if (status) {
-          release();
-          return { child, ready: status };
-        }
-      }
-      throw Error(
-        `Map ${options.mapId} is owned by pid ${owner?.pid ?? "?"} but is not reachable`,
-      );
-    }
-    const failed = frames.find((frame) => frame.error);
-    if (failed) throw Error(String(failed.error));
-    if (Date.now() > deadline) {
-      await exited.catch(() => {});
-      throw Error(`Host did not become ready: ${stderr || "no output"}`);
-    }
-    const code = await Promise.race([exited, delay(25).then(() => "waiting")]);
-    if (code !== "waiting")
-      throw Error(`Host exited with ${code} before ready: ${stderr}`);
-    log("host.waiting");
+    await delay(40);
+  }
+}
+
+/** Finish the prior Host before the window loads the same journal. */
+export async function handoffHost(storage: string, mapId: string): Promise<void> {
+  const owner = await describeOwner(storage);
+  if (owner?.kind !== "host") return;
+  const status = await readStatus(storage);
+  if (status?.mapId !== mapId || status.pid !== owner.pid)
+    throw Error("Host is starting; retry the window mode after it is ready");
+  const client = await HostClient.connect(status.socket, {
+    client: "window-handoff",
+    token: await token(storage),
+    timeoutMs: 5000,
+  });
+  try {
+    await client.request("shutdown", { reason: "window-handoff" }, 5000);
+  } finally {
+    client.close();
+  }
+  const deadline = Date.now() + 10000;
+  while ((await describeOwner(storage))?.generation === owner.generation) {
+    if (Date.now() >= deadline) throw Error("Host has not released the map");
+    await delay(50);
   }
 }
 

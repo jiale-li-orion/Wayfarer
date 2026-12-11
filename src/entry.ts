@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { activate as activateWindow, deactivate as deactivateWindow } from "./extension";
 import { activateHostMap, stopHostMap } from "./runtime/hostMode";
+import { handoffHost } from "./runtime/hostChannel";
 import type { EndpointConfig } from "./shared/types";
 
 /**
@@ -16,16 +17,21 @@ import type { EndpointConfig } from "./shared/types";
  */
 export async function activate(context: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration("workspaceMap");
-  if (config.get<string>("runtime.mode", "window") !== "host")
-    return activateWindow(context);
-  const output = vscode.window.createOutputChannel("Workspace Map", {
-    log: true,
-  });
-  context.subscriptions.push(output);
-  const mapId = context.workspaceState.get<string>("hostMapId") ?? randomUUID();
-  await context.workspaceState.update("hostMapId", mapId);
+  const mapId = context.workspaceState.get<string>("mapStorageId") ??
+    context.workspaceState.get<string>("hostMapId") ?? randomUUID();
   const storage = path.join(context.globalStorageUri.fsPath, mapId);
+  const previousPreview = context.workspaceState.get<string>("hostMapId");
+  if (previousPreview && previousPreview !== mapId)
+    void vscode.window.showWarningMessage("旧试用版曾使用独立地图，其作业保留在 " +
+      path.join(context.globalStorageUri.fsPath, previousPreview));
+  await context.workspaceState.update("mapStorageId", mapId);
+  if (config.get<string>("runtime.mode", "window") !== "host") {
+    await handoffHost(storage, mapId);
+    return activateWindow(context, mapId);
+  }
   await fs.mkdir(storage, { recursive: true });
+  const output = vscode.window.createOutputChannel("Workspace Map", { log: true });
+  context.subscriptions.push(output);
   output.info("trial mode: map " + mapId + " via Host at " + storage);
   await activateHostMap(context, output, {
     storage,
@@ -46,7 +52,7 @@ export async function activate(context: vscode.ExtensionContext) {
         "resourceRecordingDirectory",
       ),
     },
-    idleMs: config.get<number>("runtime.hostIdleMs", 0),
+    idleMs: config.get<number>("runtime.hostIdleMs", 5000),
   });
 }
 

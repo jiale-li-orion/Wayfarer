@@ -20,7 +20,7 @@ code --install-extension artifacts/workspace-map.vsix
 ## 开
 
 1. `workspaceMap.runtime.mode` 设为 `host`；
-2. `workspaceMap.runtime.hostIdleMs` 设为 `0`（试用期保持 Host 常驻，便于关界面后继续跑完；设为正数则在最后一个客户端离开且无任务后自行退出）；
+2. `workspaceMap.runtime.hostIdleMs` 默认 5000 毫秒。已接单的任务结束且最后一个界面离开后，Host 按此时长空闲退出。显式设置 0 可持续运行；
 3. 重载窗口。状态栏出现 `Host <pid>`，点击可看 `map / generation / jobs / connections`，并可「在 Host 上停下」；
 4. 命令 `Workspace Map: 打开 Workbench` 打开回环页面（`127.0.0.1` + 会话令牌），页面自己也是一条独立连接。
 
@@ -31,10 +31,10 @@ Agent 侧不用改配置：`mcp.py --shared` 或 `--project` 直接发现 Host �
 | 想做的事 | 操作 | 结果 |
 | --- | --- | --- |
 | 只关界面 | 关 VS Code／关页面 | Host 与作业继续；重开后按 `mapId + operationId` 查回 |
-| 让 Host 收尾退出 | 状态栏 → 「在 Host 上停下」，或删掉 `host.json` 所在目录外的 `hostIdleMs` 触发空闲退出 | Core 落盘、释放 owner、删 `host.json` / `host.token` |
-| 整体回退到窗口模式 | `runtime.mode` 改回 `window` 并重载 | 原窗口实现接管同一存储目录，历史与回执不变（owner 交接已验证） |
+| 让 Host 收尾退出 | 状态栏 → 「在 Host 上停下」，或关闭客户端并等待活动任务和空闲窗口结束 | Core 落盘、释放 owner、删 `host.json` / `host.token` |
+| 整体回退到窗口模式 | `runtime.mode` 改回 `window` 并重载 | Host 收束并释放 owner 后，窗口读取同一地图与作业目录 |
 
-回退只动我们写入的 `owners/`、`host.json`、`host.token` 与视图状态，不迁移、不删除用户文件。
+早期试用若只有 `hostMapId`，会将该 ID 纳入共享地图设置。已有不同地图的旧试用记录按原目录保留，切换模式时会提示其位置。
 
 ## 证据
 
@@ -49,5 +49,5 @@ Agent 侧不用改配置：`mcp.py --shared` 或 `--project` 直接发现 Host �
 
 - 真实装包到 Windows VS Code、`wsl.exe` 拉起 relay、`\\wsl$` 路径与 `HOME` 映射；
 - 两个同名窗口的 `ambiguous` 提示与用户用 `map_bind` 指定；
-- Windows 回收站语义（删除走回收站）与跨用户 named pipe 隔离；
+- 窗口模式 Windows 回收站、Host 对删除的拒绝，以及跨用户 named pipe 隔离；
 - 与 0.17.0 的冷启动／可见／传输中／退出后资源对照（本包只记录了自己的数值）。

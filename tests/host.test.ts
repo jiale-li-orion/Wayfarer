@@ -161,7 +161,7 @@ test("one executor per map and a stale owner is taken over", async () => {
     assert.equal(await loser.exited, 3);
     assert.equal(conflicts[0].conflict.owner.pid, ready[0].ready.pid);
 
-    const client = await HostClient.connect(f.socket, { client: "test" });
+    const client = await HostClient.connect(f.socket, { client: "test", token: await fs.readFile(tokenPath(f.storage), "utf8") });
     assert.equal((await client.request("ping")).pid, ready[0].ready.pid);
     client.close();
 
@@ -200,7 +200,7 @@ test("a dropped reply is replayed from the receipt by operationId", async () => 
       payload.writeUInt32LE(offset, offset);
     await fs.writeFile(path.join(f.source, "payload.bin"), payload);
 
-    const asker = await HostClient.connect(f.socket, { client: "vscode" });
+    const asker = await HostClient.connect(f.socket, { client: "vscode", token: await fs.readFile(tokenPath(f.storage), "utf8") });
     const dropped = asker.request(
       "transfer",
       {
@@ -217,7 +217,7 @@ test("a dropped reply is replayed from the receipt by operationId", async () => 
     asker.close();
     await assert.rejects(dropped);
 
-    const viewer = await HostClient.connect(f.socket, { client: "workbench" });
+    const viewer = await HostClient.connect(f.socket, { client: "workbench", token: await fs.readFile(tokenPath(f.storage), "utf8") });
     let receipt: any;
     for (let attempt = 0; attempt < 400; attempt++) {
       receipt = await viewer.request("operation", { operationId: "pr2-copy-1" });
@@ -256,7 +256,7 @@ test("a reconnect resumes from a snapshot and events stay with their connection"
   try {
     await host.waitFor((frame) => frame.ready);
     await fs.writeFile(path.join(f.source, "big.bin"), Buffer.alloc(512 * 1024, 7));
-    const first = await HostClient.connect(f.socket, { client: "workbench" });
+    const first = await HostClient.connect(f.socket, { client: "workbench", token: await fs.readFile(tokenPath(f.storage), "utf8") });
     await first.subscribe(["job"]);
     const submitted = await first.request(
       "transfer",
@@ -281,6 +281,7 @@ test("a reconnect resumes from a snapshot and events stay with their connection"
 
     const again = await HostClient.connect(f.socket, {
       client: "workbench",
+      token: await fs.readFile(tokenPath(f.storage), "utf8"),
       generation: first.generation,
       since: applied,
     });
@@ -365,7 +366,7 @@ test("the Host outlives the launcher that started it", async () => {
     }
     assert(status, "launcher's Host published its status");
     assert.doesNotThrow(() => process.kill(status.pid, 0));
-    const client = await HostClient.connect(status.socket, { client: "test" });
+    const client = await HostClient.connect(status.socket, { client: "test", token: await fs.readFile(tokenPath(f.storage), "utf8") });
     assert.equal((await client.request("ping")).pid, status.pid);
     client.close();
     const token = await fs.readFile(tokenPath(f.storage), "utf8");

@@ -148,6 +148,12 @@ class AgentHostTest(unittest.TestCase):
             status = agent.wait_connected()
             self.assertEqual(status['mapId'], 'mcp-map')
 
+            refused = agent.call('map_delete', dict(
+                operationId='delete-not-supported-by-preview',
+                refs=[{'endpoint': 'local', 'path': payload}]))
+            self.assertIn('独立 Host 尚未开放此操作', refused['error'])
+            self.assertTrue(os.path.isfile(payload))
+
             receipt = agent.call('map_transfer', dict(
                 operationId='op-mcp-1',
                 sources=[{'endpoint': 'local', 'path': payload}],

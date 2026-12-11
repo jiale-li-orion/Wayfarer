@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Per-instance private IPC. Each socket owns its Core directory cursors."""
-import os, sys, json, socket, threading, uuid, time, queue
+import os, sys, json, socket, threading, uuid, time, queue, subprocess
 ROOT = os.path.expanduser('~/.local/share/workspace-map/sessions')
 os.makedirs(ROOT, mode=0o700, exist_ok=True)
 os.chmod(ROOT, 0o700)
@@ -26,9 +26,28 @@ os.chmod(socket_path, 0o600)
 server.listen(16)
 clients, lock, out = {}, threading.Lock(), threading.Lock()
 closed = threading.Event()
+def relay_roots():
+    roots = list(record['roots'])
+    endpoint = record['endpoint']
+    if not endpoint or not endpoint.startswith('wsl-'):
+        return roots
+    for ref in record['roots']:
+        if not ref['endpoint'].startswith('windows-'):
+            continue
+        try:
+            wsl = subprocess.check_output(
+                ['wslpath', '-u', ref['path']], stderr=subprocess.DEVNULL,
+                timeout=2, universal_newlines=True,
+            ).rstrip('\r\n')
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if os.path.isabs(wsl):
+            roots.append(dict(endpoint=endpoint, path=wsl))
+    return roots
+
 def publish():
     temp = record_path + '.' + token
-    with open(temp, 'w') as f: json.dump(record, f)
+    with open(temp, 'w') as f: json.dump(dict(record, roots=relay_roots()), f)
     os.chmod(temp, 0o600)
     os.replace(temp, record_path)
 publish()

@@ -378,7 +378,8 @@ export class NativeEndpoint implements Endpoint {
       case "remove": {
         if (a.expected && changed(a.expected, await this.stat(p)))
           throw Error("Source changed; retained");
-        if (a.trash && this.trash) {
+        if (a.trash) {
+          if (!this.trash) throw Error("此端点的回收站暂不可用，已保留文件");
           await this.trash(p);
         } else if (a.recursive) {
           await fs.rm(p, { recursive: true });

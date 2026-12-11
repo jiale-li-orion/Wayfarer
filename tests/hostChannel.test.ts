@@ -5,7 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { HostChannel } from "../src/runtime/hostChannel";
+import { bootstrapMap } from "../src/runtime/bootstrap";
+import { MapOwner } from "../src/host/owner";
+import { handoffHost, HostChannel } from "../src/runtime/hostChannel";
 import type { EndpointConfig } from "../src/shared/types";
 
 const root = path.resolve(".");
@@ -129,15 +131,29 @@ test("the window channel browses, transfers and reads the receipt back", async (
     const listed = await again.list({ endpoint: "b", path: f.target });
     assert(listed.entries.some((e) => e.name === "payload.bin"));
   } finally {
-    await again.stop("test");
-    await again.close();
+    again.close();
   }
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const left = await fs.readdir(f.storage).catch((): string[] => []);
-    if (!left.includes("host.json")) break;
-    await delay(25);
+  try {
+    await handoffHost(f.storage, "trial");
+    const owner = await MapOwner.claim(f.storage, { mapId: "trial", kind: "window" });
+    const window = await bootstrapMap({
+      storage: f.storage,
+      globalStorage: f.dir,
+      mapId: "trial",
+      helper: path.resolve("helpers/endpoint.py"),
+      endpoints: f.endpoints,
+      startMcp: false,
+    });
+    try {
+      const receipt = await window.core.dispatch("operation", { operationId: "pr3-copy-1" });
+      assert.equal(receipt.state, "completed");
+      assert.equal(receipt.id, (await window.core.jobs.page()).history[0].id);
+      assert.equal(await fs.readFile(path.join(f.target, "payload.bin")).then((data) => data.length), 256 * 1024);
+    } finally {
+      await window.dispose();
+      await owner.release();
+    }
+  } finally {
+    await f.cleanup();
   }
-  const left = await fs.readdir(f.storage).catch((): string[] => []);
-  assert(!left.includes("owner.lock.json"), `left: ${left.join(",")}`);
-  await f.cleanup();
 });
