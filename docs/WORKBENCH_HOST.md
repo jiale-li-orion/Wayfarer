@@ -58,13 +58,28 @@ PR 2 让一张地图脱离 VS Code 运行。窗口模式和 Host 用同一份 Co
 | 方法 | 作用 | 变更 |
 | --- | --- | --- |
 | `list` `stat` `read` | 目录分页与有界读取 | 否 |
-| `jobs` `job` `operation` | 作业分页、详情、按 `operationId` 查收据 | 否 |
+| `jobs` `jobsPage` `job` `operation` | 作业分页、详情、按 `operationId` 查收据 | 否 |
+| `view` | 当前地图视图（根、历史、视口） | 否 |
+| `navigate` `history` `setView` | 换根、前进后退、保存视口与筛选 | 否，仅 user |
 | `transfer` `jobControl` | 提交传输、暂停/继续/取消 | 是，必须带 `operationId` |
 | `systemResources` | 机器摘要 | 否 |
 | `endpointControl` | 连接/断开端点 | 是，仅 user |
 | `handshake` `ping` `snapshot` `subscribe` `unsubscribe` `shutdown` | Host 自己回答 | 仅 `shutdown` |
 
 订阅主题：`job`、`branch`、`offline`、`endpoints`、`view`。事件带递增 `seq`；慢消费者超过缓冲后收到 `resync`，改读快照。连接关闭即释放其 Core 客户端与游标，迟到结果不再投递。
+
+## VS Code 试用入口（PR 3）
+
+`workspaceMap.runtime.mode` 是显式开关，默认 `window`（行为与 0.17.0 相同）。设为 `host` 后，窗口不再自己建 Core：
+
+1. 地图 id 存在 `workspaceState.hostMapId`，存储目录是 `<globalStorage>/<mapId>`；
+2. `HostChannel.open()` 先读 `host.json`：pid 存活就接上去，否则用 `ELECTRON_RUN_AS_NODE` 拉起 `dist/host.cjs` 并等 `ready`；抢输时读 `conflict.owner` 改接已有 Host；
+3. 画布消息里 `view/setView/navigate/history/list/stat/read/transfer/jobs/jobsPage/job/jobControl/operation/parent/open` 走 Host，其余方法返回「试用模式未接线：<方法>（切回原窗口模式）」，不会偷偷用第二个写入者；
+4. `transfer` 的 `operationId` 在发请求之前写入 `workspaceState.hostOperation`，换窗口后按 `mapId + operationId` 查回原回执并在启动时提示；
+5. 文件系统 Provider 在试用模式下只读（`stat/readDirectory/readFile` 分页、有界 64 MiB），写、改名、删除抛 `NoPermissions`，等接到 Host 的同一作业锁后再开放；
+6. 关闭窗口只 `close()` 客户端；Host 继续跑完已接单的作业，`runtime.hostIdleMs > 0` 时再自行退出。状态栏显示 `Host <pid>`，点开可看到 `mapId / generation / jobs / connections` 并主动停机。
+
+窗口模式仍独占：设置读取、回收站语义、输出通道、编辑器打开、项目与工具链、架构验证、环境与存储页、MCP 接入（PR 5 才搬）。这些入口在试用模式下不会绕过 Host 写文件。
 
 ## 证据
 
@@ -75,6 +90,10 @@ PR 2 让一张地图脱离 VS Code 运行。窗口模式和 Host 用同一份 Co
 3. 订阅作业事件后断开，带 `since` 重连得到 `resumed`，快照含该作业；停机后 `map.closed` 的 `running/heldLocks/progressTimers/clients/uiCursors` 归零。
 4. 启动器退出后 Host 仍在（`status.pid` 存活、`ping` 通），可被停机。
 
+`tests/hostChannel.test.ts`（窗口侧通道，实跑）：拉起 Host 后导航、分页、`stat`、有界 `read`、提交 256 KiB 复制并核对 SHA-256、按 `operationId` 查回同一 Job ID、同 ID 不同参数报冲突；关闭客户端后另开一个通道仍能读回回执与历史。
+
+`scripts/trial-smoke.ts`（`npx tsx scripts/trial-smoke.ts`，实跑）：用**打包产物** `dist/host.cjs`，提交 4 MiB 复制后立刻关闭窗口通道，Host 继续跑完（`state=completed`、`bytesCopied=4194304`、SHA-256 `85f0d32b…b868d` 与源一致），另一个客户端按 `operationId` 查到同一 Job ID；停机后 `host.json`、`host.token`、`owner.lock.json` 均不存在，残留只有 `host.log/jobs/owners/view.json`。
+
 ## 下一步
 
-PR 3 用 `HostClient` 接管 VS Code 的试用地图与传输；PR 4 用同一客户端做 Workbench 机器与作业视图；PR 5 让 relay 连到这里。三者只依赖本文件与 `src/host/protocol.ts`，不需要改 Host。
+PR 4 用同一客户端做 Workbench 机器与作业视图；PR 5 让 relay 连到这里。两者只依赖本文件与 `src/host/protocol.ts` 的方法表。Windows 实机仍需核对：named pipe 连通与跨用户隔离、同目录两进程争抢、SIGKILL 后接管续跑、关界面后 `hostIdleMs` 自动退出、回收站语义。
