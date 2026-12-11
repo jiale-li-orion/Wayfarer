@@ -162,7 +162,12 @@ test("windows share named SSH machines without overwriting an existing import or
 test("a recycle-bin request preserves the source when the adapter is unavailable", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "wm-trash-"));
   const untouched = path.join(dir, "fixture.txt");
-  const endpoint = new NativeEndpoint({ kind: "local", id: "fixture", name: "Fixture", root: dir });
+  const endpoint = new NativeEndpoint({
+    kind: process.platform === "win32" ? "windows" : "local",
+    id: "fixture",
+    name: "Fixture",
+    root: dir,
+  });
   const content = "This file must remain in place";
   try {
     await fs.writeFile(untouched, content);
