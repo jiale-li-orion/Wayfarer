@@ -1,5 +1,9 @@
 # Changes
 
+## 0.18.0-preview.1
+
+Workbench 试用版：VS Code 发起跨端传输，Workbench 在同一 Host 上查看进度、详情并暂停／继续／取消，关闭全部界面后任务照常完成；Codex／dsh 关界面或 Host 重启后仍按 operationId 查回原回执。默认仍为窗口模式，试用地图显式切换到 Host。
+
 ## 0.17.0
 
 项目架构验证支持契约、独立证据、测试文件审查和确认执行。VSIX 随附适配 Wayfarer 的 Testing Skill。
