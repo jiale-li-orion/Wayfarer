@@ -2,6 +2,10 @@
 
 实施基线为 Wayfarer 0.17.0 的 `7600fccaafe75fb4121ede0ca76da0a793af651c`。本文给出目标、分 PR 计划、关键选择、验收和交接。功能归属、当前端点及接口清单见 [功能迁移与 Core 解耦设计](WORKBENCH_MIGRATION.md)。下文 PR 编号是实施顺序，GitHub 编号由实际创建时填入。 [基线提交](https://github.com/jiale-li-orion/Wayfarer/commit/7600fccaafe75fb4121ede0ca76da0a793af651c)
 
+## 当前实施状态
+
+0.18.0-preview.2 由 #33 集成进入 main。PR 1 对应 #29，PR 2／3 对应 #30，PR 4、5、6 分别对应 #31、#32、#33。功能链路的关闭、恢复、回退，以及真实 SSH 与 Agent 的实测记录见 [试用收尾](engineering/workbench-preview-closeout.md)。完整 GUI 资源对照和跨账号 named pipe 保留为待验证项。
+
 ## Goal
 
 **让使用者可以从 VS Code、Workbench 和 Agent 操作同一个跨机器环境。** VS Code 承担与代码上下文直接相关的工作。Workbench 承担机器、作业和研究观测。Wayfarer Host 拥有任务执行、端点连接和持久状态，界面退出时只释放各自的界面资源。一次跨端传输在三个客户端里始终指向同一个作业。正常退出、断线、提交回复丢失和进程崩溃之后，都能根据同一份收据确定已经发生了什么。
