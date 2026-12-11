@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Jobs } from "../src/core/jobs";
+import { Profiler } from "../src/core/log";
 import { HostChannel } from "../src/runtime/hostChannel";
 import { WorkbenchServer } from "../src/workbench/server";
 import type { EndpointConfig } from "../src/shared/types";
@@ -21,7 +23,30 @@ async function fixture() {
     { id: "a", kind: "local", root: source, name: "A" },
     { id: "b", kind: "local", root: target, name: "B" },
   ];
-  return { dir, source, target, endpoints, storage: path.join(dir, "state") };
+  const storage = path.join(dir, "state");
+  const jobs = new Jobs(path.join(storage, "jobs"), new Profiler(() => {}));
+  jobs.register("transfer", async () => {
+    assert.fail("The paused fixture should execute only after the Host takes over");
+  });
+  try {
+    await jobs.init();
+    const operationId = "bench-copy-1";
+    const job = await jobs.operation(operationId, "bench-fixture", async (id) => {
+      const task = jobs.submit("transfer", {
+        sources: [{ endpoint: "a", path: path.join(source, "payload.bin") }],
+        target: { endpoint: "b", path: target },
+        mode: "copy",
+        conflict: "rename",
+      }, [], { id, operationId, operationFingerprint: "bench-fixture" });
+      jobs.control(task.id, "pause");
+      return task;
+    });
+    assert.ok(job);
+    assert.equal(job.state, "paused");
+    return { dir, source, target, endpoints, storage, job };
+  } finally {
+    await jobs.dispose();
+  }
 }
 
 test("the page reads one Host, controls the same job and stops sampling when closed", async () => {
@@ -83,16 +108,7 @@ test("the page reads one Host, controls the same job and stops sampling when clo
     const card = machines.body.result[0];
     assert(card.id && typeof card.name === "string", "a machine card carries id and name");
 
-    // Submit through the same Host the window would use.
-    const job = await channel.transfer(
-      {
-        sources: [{ endpoint: "a", path: path.join(f.source, "payload.bin") }],
-        target: { endpoint: "b", path: f.target },
-        mode: "copy",
-        conflict: "rename",
-      },
-      "bench-copy-1",
-    );
+    const { job } = f;
     let listed: any;
     for (let attempt = 0; attempt < 400; attempt++) {
       listed = await call("jobsPage", { limit: 20 });
@@ -102,14 +118,15 @@ test("the page reads one Host, controls the same job and stops sampling when clo
     }
     const rows = listed.body.result.history.concat(listed.body.result.active);
     const row = rows.find((r: any) => r.id === job.id);
-    assert(row, "the page sees the window's job");
+    assert(row, "the page sees the persisted job");
     assert.equal(row.kind, "transfer");
+    assert.equal(row.state, "paused");
 
-    // Pause then resume through the page reaches the same Jobs queue.
+    // Repeating pause and then resuming a durably paused job reaches the same queue.
     const paused = await call("jobControl", { id: job.id, action: "pause" });
     assert.equal(paused.status, 200);
     const resume = await call("jobControl", { id: job.id, action: "resume" });
-    assert.equal(resume.status, 200);
+    assert.equal(resume.status, 200, JSON.stringify(resume.body));
     let state = "";
     for (let attempt = 0; attempt < 600; attempt++) {
       const detail = await call("job", { id: job.id, fields: ["summary"] });
@@ -118,6 +135,7 @@ test("the page reads one Host, controls the same job and stops sampling when clo
       await delay(25);
     }
     assert.equal(state, "completed");
+    assert.deepEqual(await fs.readFile(path.join(f.target, "payload.bin")), await fs.readFile(path.join(f.source, "payload.bin")));
     const receipt = await call("operation", { operationId: "bench-copy-1" });
     assert.equal(receipt.body.result.id, job.id, "the page reads the same receipt");
 
